@@ -7,13 +7,14 @@ internal sealed record EnginePlan(Profile Tun, string[] NativeArgs)
     internal bool Native => NativeArgs.Length!=0;
     internal bool Proxy => Tun.Uses(Route.Dpi);
     internal bool Tunnel => Proxy || Tun.Uses(Route.Vpn);
-    internal string Label => string.Join(" + ",new[]{Native?"ALT7":null,Proxy?"ByeDPI":null,Tun.Uses(Route.Vpn)?"VPN":null}.OfType<string>());
+    internal string Label => string.Join(" + ",new[]{Native?"ALT7":null,Proxy?"ByeDPI":null,
+        Tun.Uses(Route.Vpn)?Tun.Vless!=null?"VLESS":Tun.Vpn!=null?"WireGuard":"VPN заблокирован":null}.OfType<string>());
 
     internal static EnginePlan Create(Profile source)
     {
         source.Validated();
         if(source.AlternateDpi || !source.Uses(Route.Dpi))return new(source,[]);
-        var tun=new Profile {Default=source.Default,Vpn=source.Vpn};
+        var tun=new Profile {Default=source.Default,Vpn=source.Vpn,Vless=source.Vless};
         var listed=new List<string>();
         bool voice=false;
         foreach(var r in source.Rules)

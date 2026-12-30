@@ -59,6 +59,7 @@ internal sealed class Session : IDisposable
                 {
                     var r=JsonSerializer.Deserialize<Request>(line) ?? throw new InvalidDataException("Пустой профиль.");
                     var plan=EnginePlan.Create(r.Plan);
+                    if(plan.Tunnel)TunnelGuard.EnsureAvailable();
                     var json=plan.Tunnel?Routing.Build(plan.Tun,r.Port):null;
                     if(json!=null)await Engines.Check(json);
                     if(plan.Native && Zapret.IsRunning(native?.Process.Id??0))throw new InvalidOperationException(Zapret.Conflict);
@@ -104,8 +105,9 @@ internal sealed class Session : IDisposable
     {
         if (!p.Uses(Route.Vpn) && !p.Uses(Route.Dpi)) {await Stop();return;}
         p.Validated();
-        if(!p.Uses(Route.Vpn)) p.Vpn=null;
+        if(!p.Uses(Route.Vpn)) {p.Vpn=null;p.Vless=null;}
         var plan=EnginePlan.Create(p);
+        if(plan.Tunnel)TunnelGuard.EnsureAvailable();
         if(plan.Native && Zapret.IsRunning(NativePid))throw new InvalidOperationException(Zapret.Conflict);
         bool need=plan.Proxy;
         bool rotate=need && (proxy==null||proxy.Exited||alternate!=p.AlternateDpi);

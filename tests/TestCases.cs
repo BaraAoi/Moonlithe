@@ -14,6 +14,7 @@ internal static partial class Tests
     static partial void Policy()
     {
         Alt7Policy();
+        Subscriptions();
         var state=Settings.Factory();
         var p=state.Profile();
         Check(p.Preview("https://www.youtube.com/watch?v=1","").Mode==Route.Dpi,"service subdomain");

@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     {
         settings=state;preview=renderOnly;
         InitializeComponent();
+        InitSubscriptions();
         if(!preview)
         {
             Width=Math.Min(Width,SystemParameters.WorkArea.Width-8);
@@ -35,7 +36,7 @@ public partial class MainWindow : Window
             var menu=new Forms.ContextMenuStrip();
             menu.Items.Add("Открыть Moonlithe",null,(_,_)=>Dispatcher.InvokeAsync(Reveal));
             trayToggle=new Forms.ToolStripMenuItem("Включить правила",null,(_,_)=>Dispatcher.InvokeAsync(async ()=>{
-                if(busy||Overlay.IsVisible)return;
+                if(busy||editingSubscription||Overlay.IsVisible)return;
                 Reveal();await Toggle();
             }));
             menu.Items.Add(trayToggle);
@@ -92,6 +93,7 @@ public partial class MainWindow : Window
             ServerInfo.Text="Не удалось расшифровать данные в этой учётной записи Windows. Импортируй .conf заново.";
             ServerLink.Content="Проверить сервер";
         }
+        ShowSubscription();
         Prediction.Text="";CheckResult.Text="";
         BuildRows();UpdateStatus();
     }
@@ -99,7 +101,7 @@ public partial class MainWindow : Window
     void UpdateStatus()
     {
         bool on=session.Active;
-        bool noVpn=settings.Server==null && (settings.Default==Route.Vpn||settings.Rules.Any(r=>r.Mode==Route.Vpn));
+        bool noVpn=!HasVpn && (settings.Default==Route.Vpn||settings.Rules.Any(r=>r.Mode==Route.Vpn));
         Landscape.Active=on;Landscape.InvalidateVisual();
         HeroTitle.Text=busy?"Применяем настройки…":on?"Правила включены":"Правила выключены";
         StatusDot.Fill=busy?Brush("Warn"):on?Brush("Mint"):Brush("Muted");
@@ -252,7 +254,9 @@ public partial class MainWindow : Window
             Busy(true);
             var plan=new Profile{Default=Route.Vpn,Vpn=server};
             await Task.Run(()=>Engines.Check(Routing.Build(plan,0)));
-            settings.Server=Vault.Seal(server);
+            var encrypted=Vault.Seal(server);
+            if(!SelectWireGuard())return;
+            settings.Server=encrypted;
             Changed();SetNotice("Профиль проверен локально. Выбери VPN в разделе «Маршруты».");
         }
         catch(Exception ex){Error("Не удалось импортировать профиль.\n"+Engines.Brief(ex.Message));}
@@ -274,8 +278,8 @@ public partial class MainWindow : Window
         try
         {
             var match=settings.Profile(false).Preview(TestDomain.Text,TestApp.Text);
-            Prediction.Foreground=Brush(match.Mode==Route.Vpn&&settings.Server==null?"Warn":"Mint");
-            Prediction.Text=Ui.Label(match.Mode)+"   ·   "+match.Match+(match.Mode==Route.Vpn && settings.Server==null?"   ·   нет сервера":"");
+            Prediction.Foreground=Brush(match.Mode==Route.Vpn&&!HasVpn?"Warn":"Mint");
+            Prediction.Text=Ui.Label(match.Mode)+"   ·   "+match.Match+(match.Mode==Route.Vpn && !HasVpn?"   ·   нет сервера":"");
         }
         catch(Exception ex){Prediction.Foreground=Brush("Warn");Prediction.Text=ex.Message;}
     }
@@ -309,7 +313,9 @@ public partial class MainWindow : Window
         CheckButton.IsEnabled=false;CheckResult.Text="Проверяю компоненты…";CheckResult.Foreground=Brush("Muted");
         try
         {
-            var plan=EnginePlan.Create(settings.Profile());
+            var profile=settings.Profile(false);
+            await SelectVpn(profile,false);
+            var plan=EnginePlan.Create(profile);
             CheckResult.Text=await Task.Run(async ()=>{
                 List<string> checks=[];
                 if(plan.Native)
@@ -394,11 +400,7 @@ public partial class MainWindow : Window
             if(!stop)
             {
                 if(direct){SetNotice("Все маршруты уже прямые. Включать сетевое ядро не требуется.");return;}
-                if(plan.Uses(Route.Vpn))
-                {
-                    if(settings.Server!=null)plan.Vpn=Vault.Open(settings.Server);
-                    else if(!Confirm("Профиль WireGuard не добавлен. Пока правила включены, выбранные для VPN подключения будут заблокированы. Продолжить?"))return;
-                }
+                if(!await SelectVpn(plan,true))return;
             }
             notice=null;
             Busy(true);
@@ -457,7 +459,7 @@ public partial class MainWindow : Window
     }
     public void Cleanup()
     {
-        watch.Stop(); session.Dispose();
+        watch.Stop();subscriptionTimer.Stop();lifetime.Cancel();session.Dispose();
         if(tray!=null){tray.Visible=false;tray.ContextMenuStrip?.Dispose();tray.Icon?.Dispose();tray.Dispose();}
     }
 }

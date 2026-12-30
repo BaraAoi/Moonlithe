@@ -133,6 +133,7 @@ public sealed class Profile
     public List<Rule> Rules { get; set; } = [];
     public bool AlternateDpi { get; set; }
     public VpnConfig? Vpn { get; set; }
+    public VlessNode? Vless {get;set;}
     public bool Uses(Route mode) => Default==mode || Rules.Any(x => x.Mode==mode);
     public Profile Validated()
     {
@@ -149,7 +150,9 @@ public sealed class Profile
                 if (map.Count>1500) throw new InvalidDataException("Слишком много адресов. Максимум 1500.");
             }
         }
+        if(Vless!=null && Vpn!=null)throw new InvalidDataException("Выбери один источник VPN.");
         Vpn?.Validate();
+        Vless?.Validate();
         return this;
     }
 

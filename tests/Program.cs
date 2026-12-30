@@ -74,7 +74,22 @@ internal static partial class Tests
         }
         Snap("compact",896,586);
         w.ShowPage(1);Snap("server");w.ShowPage(2);Snap("check");w.ShowPage(3);Snap("settings");
-        w.Close();app.Shutdown();
+        var editor=new SubscriptionWindow(null,Demo(),true);
+        root=(FrameworkElement)editor.Content;
+        Snap("subscriptions",868,738);
+        Check(editor.Rows.Children.Count==8,"subscription list rendered");
+        editor.Filter.Text="германия";
+        Check(editor.Rows.Children.Count==2,"country search");
+        FindButton(editor.Rows,"Выбрать")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(editor.Selection.Text.Contains("Германия 1"),"manual server selection");
+        editor.Automatic.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(editor.Selection.Text.Contains("Автовыбор"),"automatic selection");
+        editor.Replace.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Snap("subscription-compact",746,588);
+        var empty=new SubscriptionWindow(null,null,true);
+        root=(FrameworkElement)empty.Content;
+        Snap("import",868,738);
+        empty.Close();editor.Close();w.Close();app.Shutdown();
     }
     static Button? FindButton(DependencyObject parent,string name)
     {

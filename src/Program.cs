@@ -11,6 +11,14 @@ internal static class Program
         if(args.Length==3 && args[0]=="--network" && int.TryParse(args[2],out var pid))
             return Session.Serve(args[1],pid).GetAwaiter().GetResult();
 
+        if(args is ["--subscriptions"])
+        {
+            using var editor=new Mutex(true,SubscriptionStore.EditorLock,out bool available);
+            if(!available)return 0;
+            var manager=new App();manager.InitializeComponent();
+            return manager.Run(new SubscriptionWindow());
+        }
+
         using var mutex=new Mutex(true,@"Local\Moonlithe.Desktop",out bool first);
         using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Moonlithe.Show");
         if(!first){show.Set();return 0;}

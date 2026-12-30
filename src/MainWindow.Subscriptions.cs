@@ -1,0 +1,136 @@
+using System.Windows;
+using System.Windows.Threading;
+
+namespace Moonlithe;
+
+public partial class MainWindow
+{
+    readonly SubscriptionStore subscriptions=new();
+    readonly DispatcherTimer subscriptionTimer=new(){Interval=TimeSpan.FromMinutes(1)};
+    readonly CancellationTokenSource lifetime=new();
+    Subscription? subscription;
+    DateTimeOffset retryAfter;
+    bool brokenSubscription,editingSubscription,updating;
+    bool HasVpn=>!brokenSubscription && (subscription?.Active==true||settings.Server!=null);
+
+    void InitSubscriptions()
+    {
+        if(preview)return;
+        LoadSubscription();
+        subscriptionTimer.Tick+=async (_,_)=>await UpdateSubscription();
+        subscriptionTimer.Start();
+        Loaded+=async (_,_)=>await UpdateSubscription();
+    }
+    void LoadSubscription()
+    {
+        var old=subscription;
+        try {subscription=subscriptions.Load();brokenSubscription=false;}
+        catch{subscription=null;brokenSubscription=true;}
+        if(session.Active && settings.Profile(false).Uses(Route.Vpn) && (old?.Active==true||subscription?.Active==true)
+            && (old?.Active!=subscription?.Active || old?.Automatic!=subscription?.Automatic ||
+                JsonSerializer.Serialize(old?.Selected)!=JsonSerializer.Serialize(subscription?.Selected)))dirty=true;
+    }
+    void ShowSubscription()
+    {
+        var s=subscription;
+        bool pending=!preview && File.Exists(subscriptions.Pending);
+        SubscriptionButton.Content=s!=null?"Управлять":pending?"Проверить ссылку":"Добавить подписку";
+        SubscriptionTitle.Text=s==null?"Подписка VLESS":s.Title+"   ·   "+s.Choice;
+        SubscriptionInfo.Text=brokenSubscription?"Ошибка чтения подписки. Замени или удали её перед запуском VPN.":
+            s==null?pending?"Ссылка сохранена на этом компьютере. Проверь её, чтобы загрузить список серверов.":
+            "Добавь HTTPS-ссылку от провайдера или файл VLESS. Можно выбрать сервер вручную или по задержке TCP.":
+            (s.Active?"Выбрано для VPN":"Подписка выключена")+"   ·   "+s.Usage;
+        SubscriptionInfo.Foreground=Brush(brokenSubscription||s?.Expired==true?"Warn":"Muted");
+        UseWireGuard.Visibility=ShowIf(settings.Server!=null && s?.Active==true);
+        if(s?.Active==true)
+        {
+            ServerLink.Content="VLESS   ·   "+(s.Automatic?"Автовыбор":"Серверы");
+            if(settings.Server==null)ServerInfo.Text="Для VPN выбрана подписка VLESS. При желании можно добавить свой сервер WireGuard.";
+            else ServerInfo.Text="Сохранён как запасной профиль. Для VPN выбрана подписка VLESS.";
+        }
+        else if(brokenSubscription)ServerLink.Content="Проверить подписку";
+        else if(s!=null||pending)ServerLink.Content="Серверы VPN";
+    }
+
+    void ManageSubscription(object sender,RoutedEventArgs e)
+    {
+        if(preview||busy||editingSubscription)return;
+        using var editor=new Mutex(true,SubscriptionStore.EditorLock,out bool first);
+        if(!first){SetNotice(updating?"Подписка обновляется. Повтори через несколько секунд.":"Окно подписки уже открыто.");return;}
+        editingSubscription=true;
+        try
+        {
+            var dialog=new SubscriptionWindow(subscriptions){Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            dialog.ShowDialog();
+            LoadSubscription();
+            RefreshStatus.Text="";
+            Refresh();
+        }
+        finally{editingSubscription=false;editor.ReleaseMutex();}
+    }
+
+    async Task UpdateSubscription()
+    {
+        if(preview||busy||editingSubscription||updating||lifetime.IsCancellationRequested)return;
+        using var editor=new Mutex(true,SubscriptionStore.EditorLock,out bool first);
+        if(!first)return;
+        try
+        {
+            LoadSubscription();
+            if(page==1)ShowSubscription();
+            if(DateTimeOffset.UtcNow<retryAfter || subscription is not {Source:not null,Refresh:true} old
+                || old.Updated.AddHours(old.Interval)>DateTimeOffset.UtcNow)return;
+            updating=true;
+            var updated=await SubscriptionClient.Update(old,lifetime.Token);
+            if(lifetime.IsCancellationRequested)return;
+            subscriptions.Save(updated);
+            LoadSubscription();
+            RefreshStatus.Text="";
+            Refresh();
+        }
+        catch(Exception ex) when(!lifetime.IsCancellationRequested)
+        {
+            retryAfter=DateTimeOffset.UtcNow.AddMinutes(30);
+            RefreshStatus.Text="Обновление не удалось. Сохранён прежний список. "+
+                (ex is InvalidDataException?ex.Message:"Следующая попытка через 30 минут.");
+        }
+        catch(Exception) when(lifetime.IsCancellationRequested){}
+        finally{updating=false;editor.ReleaseMutex();}
+    }
+
+    bool SelectWireGuard()
+    {
+        if(brokenSubscription){Error("Сначала замени или удали повреждённую подписку.");return false;}
+        using var editor=new Mutex(true,SubscriptionStore.EditorLock,out bool first);
+        if(!first){SetNotice("Подписка занята. Дождись обновления или закрой её окно.");return false;}
+        try
+        {
+            LoadSubscription();
+            if(subscription is {Active:true} current)subscriptions.Save(current with {Active=false});
+            LoadSubscription();
+            return !brokenSubscription;
+        }
+        catch{Error("Не удалось переключить профиль VPN.");return false;}
+        finally{editor.ReleaseMutex();}
+    }
+    void WireGuardClick(object sender,RoutedEventArgs e)
+    {
+        if(SelectWireGuard())Refresh();
+    }
+
+    async Task<bool> SelectVpn(Profile plan,bool connect)
+    {
+        if(!plan.Uses(Route.Vpn))return true;
+        if(!preview)LoadSubscription();
+        if(brokenSubscription)throw new InvalidDataException("Проверь сохранённую подписку в разделе «Сервер VPN».");
+        if(connect)TunnelGuard.EnsureAvailable();
+        if(subscription is {Active:true} s)
+        {
+            if(connect)Busy(true);
+            plan.Vless=connect?await s.Choose(lifetime.Token):s.Selected;
+        }
+        else if(settings.Server!=null)plan.Vpn=Vault.Open(settings.Server);
+        else if(connect && !Confirm("Сервер VPN не добавлен. Пока правила включены, выбранные для VPN подключения будут заблокированы. Продолжить?"))return false;
+        return true;
+    }
+}

@@ -8,7 +8,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>Moonlithe</AssemblyName>
     <RootNamespace>Moonlithe</RootNamespace>
-    <Version>0.2.1</Version>
+    <Version>0.3.0</Version>
     <ApplicationIcon>Moonlithe.ico</ApplicationIcon>
     <StartupObject>Moonlithe.Program</StartupObject>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>

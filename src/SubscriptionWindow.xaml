@@ -1,0 +1,104 @@
+<Window x:Class="Moonlithe.SubscriptionWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Moonlithe  ·  Подписка VPN" Icon="Moonlithe.ico" Width="870" Height="740" MinWidth="748" MinHeight="590"
+ Background="{StaticResource Ground}" Foreground="{StaticResource Ink}" FontFamily="Segoe UI" WindowStartupLocation="CenterScreen"
+ TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" WindowStyle="None" KeyDown="HandleKey">
+ <WindowChrome.WindowChrome>
+  <WindowChrome CaptionHeight="49" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0"/>
+ </WindowChrome.WindowChrome>
+ <Border Background="{StaticResource Ground}" BorderBrush="{StaticResource Rim}" BorderThickness="1" Padding="24,0,24,20">
+  <Grid>
+   <Grid.RowDefinitions>
+    <RowDefinition Height="54"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+    <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+   </Grid.RowDefinitions>
+   <DockPanel>
+    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" WindowChrome.IsHitTestVisibleInChrome="True">
+     <Button Content="&#xE921;" Style="{StaticResource IconButton}" ToolTip="Свернуть" Click="Minimize"/>
+     <Button Content="&#xE8BB;" Style="{StaticResource IconButton}" ToolTip="Закрыть" Click="DoneClick"/>
+    </StackPanel>
+    <Image Source="Moonlithe.ico" Width="24" Height="24" Margin="0,0,10,0"/>
+    <TextBlock Text="Moonlithe" FontSize="16" FontWeight="SemiBold"/>
+    <TextBlock Text=" / " Margin="9,0" Foreground="{StaticResource Muted}"/>
+    <TextBlock Text="Подписка VPN" Foreground="{StaticResource Muted}"/>
+    <TextBlock x:Name="Guard" HorizontalAlignment="Right" Foreground="{StaticResource Mint}" FontSize="12" Margin="12,0,20,0"/>
+   </DockPanel>
+   <Grid x:Name="Summary" Grid.Row="1" Margin="0,8,0,16">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <StackPanel>
+     <TextBlock x:Name="TitleText" Text="Добавить подписку" FontWeight="SemiBold" FontSize="25" TextTrimming="CharacterEllipsis"/>
+     <TextBlock x:Name="Usage" Margin="0,5,0,0" Style="{StaticResource Note}"/>
+     <TextBlock x:Name="Metadata" Style="{StaticResource Note}" FontSize="12"/>
+    </StackPanel>
+    <StackPanel x:Name="Controls" Grid.Column="1" VerticalAlignment="Center">
+     <CheckBox x:Name="Use" Content="Для правил VPN" Click="UseClick" Width="192"
+       ToolTip="При выключении используется профиль WireGuard, если он добавлен."/>
+     <CheckBox x:Name="AutoUpdate" Content="Автообновление" Click="AutoClick" Margin="0,9,0,0"/>
+    </StackPanel>
+   </Grid>
+   <Border x:Name="ImportPanel" Grid.Row="2" Style="{StaticResource Card}" Padding="18,16" Margin="0,0,0,12">
+    <StackPanel>
+     <DockPanel x:Name="PendingRow" Margin="0,0,0,14">
+      <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE74D;" Click="DropPending" ToolTip="Удалить сохранённую ссылку" Margin="7,0,0,0"/>
+      <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" x:Name="PendingCheck" Content="Проверить и добавить" Click="PendingClick"/>
+      <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+       <TextBlock Text="Сохранённая ссылка" FontWeight="SemiBold" FontSize="16"/>
+       <TextBlock x:Name="PendingInfo" Style="{StaticResource Note}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+     </DockPanel>
+     <DockPanel>
+      <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Из файла" Click="FromFile"/>
+      <Button DockPanel.Dock="Right" Margin="8,0,0,0" x:Name="ImportButton" Content="Добавить" Click="ImportClick"/>
+      <Border BorderThickness="1" BorderBrush="#343746" CornerRadius="8" Background="#10111B" Padding="11,8">
+       <Grid>
+        <PasswordBox x:Name="Input" Foreground="{StaticResource Ink}" Background="Transparent" BorderThickness="0"
+         FontSize="14" CaretBrush="White" MaxLength="2097153" VerticalContentAlignment="Center"
+         PasswordChanged="InputChanged" AutomationProperties.Name="Ссылка HTTPS или VLESS" />
+        <TextBlock x:Name="InputHint" Text="Вставь ссылку https:// или vless://" IsHitTestVisible="False"
+         Foreground="{StaticResource Muted}" FontSize="13"/>
+       </Grid>
+      </Border>
+     </DockPanel>
+     <DockPanel Margin="0,13,0,0">
+      <CheckBox x:Name="SendId" DockPanel.Dock="Right" Content="Передавать HWID   " FontSize="13"
+       ToolTip="Только для новой HTTPS-подписки. Может занять ещё одно место в тарифе."/>
+      <TextBlock Style="{StaticResource Note}" Text="Ссылка и ключи защищены учётной записью Windows."/>
+     </DockPanel>
+    </StackPanel>
+   </Border>
+   <DockPanel x:Name="Toolbar" Grid.Row="3" Height="40" Margin="0,0,0,10">
+    <Button DockPanel.Dock="Right" x:Name="Replace" Margin="8,0,0,0" Content="Заменить" Click="Expand"/>
+    <Button DockPanel.Dock="Right" x:Name="Update" Margin="8,0,0,0" Content="Обновить" Click="RefreshClick"/>
+    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Задержка" Click="MeasureClick" ToolTip="Проверить время открытия TCP-соединения для серверов в списке"/>
+    <Button DockPanel.Dock="Right" x:Name="Automatic" Margin="8,0,0,0" Click="BestClick" Content="Автовыбор"/>
+    <Grid>
+     <TextBox x:Name="Filter" TextChanged="Search" AutomationProperties.Name="Поиск сервера"/>
+     <TextBlock x:Name="Hint" Text="Найти сервер" Margin="12,0,0,0" Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
+    </Grid>
+   </DockPanel>
+   <Border Grid.Row="4" Style="{StaticResource Card}" Padding="12,6">
+    <Grid>
+     <StackPanel x:Name="Intro" VerticalAlignment="Center" Margin="20,0">
+      <TextBlock x:Name="IntroSymbol" FontFamily="Segoe MDL2 Assets" FontSize="32" HorizontalAlignment="Center" Foreground="{StaticResource Lilac}" Text="&#xE774;"/>
+      <TextBlock x:Name="IntroTitle" Style="{StaticResource H2}" Margin="0,12,0,7" HorizontalAlignment="Center" Text="Здесь появятся серверы"/>
+      <TextBlock x:Name="IntroText" Style="{StaticResource Note}" HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="520"
+       Text="После импорта выбери страну или включи автовыбор по задержке.&#xA;Проверка подписки не запускает VPN."/>
+     </StackPanel>
+     <ScrollViewer x:Name="ListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="Rows" Margin="0,0,5,0"/>
+     </ScrollViewer>
+    </Grid>
+   </Border>
+   <StackPanel Grid.Row="5" Margin="0,13,0,0">
+    <TextBlock x:Name="Result" Style="{StaticResource Note}" Margin="0,0,0,12" MaxHeight="64"/>
+    <DockPanel>
+     <Button DockPanel.Dock="Right" x:Name="Done" Style="{StaticResource Primary}" Content="Готово" MinWidth="110" Click="DoneClick"/>
+     <Button DockPanel.Dock="Right" x:Name="Test" Content="Проверить сервер" Click="TestClick" Margin="0,0,10,0"
+      ToolTip="Проверить HTTPS через выбранный сервер в локальном режиме. Системные маршруты не изменятся."/>
+     <Button DockPanel.Dock="Left" x:Name="Remove" Style="{StaticResource IconButton}" Foreground="#FFB5BD" Content="&#xE74D;" Margin="0,0,10,0" Click="RemoveClick" ToolTip="Удалить подписку"/>
+     <TextBlock x:Name="Selection" FontWeight="SemiBold" Foreground="{StaticResource Lilac}" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+    </DockPanel>
+   </StackPanel>
+  </Grid>
+ </Border>
+</Window>

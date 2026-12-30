@@ -50,7 +50,7 @@ internal static class Engines
     }
     public static string Brief(string raw)
     {
-        var text=Regex.Replace(raw,@"[A-Za-z0-9+/]{40,}={0,2}","[скрыто]");
+        var text=Regex.Replace(raw,@"(?i)(?:vless|https?|happ)://\S+|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|[A-Za-z0-9+/_-]{40,}={0,2}","[скрыто]");
         return text.Length>450?text[^450..].Trim():text.Trim();
     }
     public static async Task Check(string json)

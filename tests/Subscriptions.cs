@@ -1,0 +1,189 @@
+using Moonlithe;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.RegularExpressions;
+
+internal static partial class Tests
+{
+    static string B64(string text)=>Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+    static string PublicFixture()=>Key().TrimEnd('=').Replace('+','-').Replace('/','_');
+    static string SampleUri(string name="Швеция",string host="one.example.org",string? key=null)
+        =>$"vless://{Guid.NewGuid():D}@{host}:443?encryption=none&flow=xtls-rprx-vision&security=reality&type=tcp&fp=chrome&sni=test.example.org&pbk={key??PublicFixture()}&sid=1234#{Uri.EscapeDataString(name)}";
+    static string Tls(string name="Франция")=>$"vless://{Guid.NewGuid():D}@two.example.org:443?security=tls&sni=test.example.org#{Uri.EscapeDataString(name)}";
+    static Subscription Demo()
+    {
+        var lines=string.Join('\n',SampleUri("🇸🇪 Швеция"),SampleUri("Германия 1"),SampleUri("Германия 2"),
+            Tls(),SampleUri("Нидерланды"),SampleUri("Польша"),SampleUri("Финляндия"),SampleUri("Болгария"));
+        return SubscriptionParser.Parse(lines,new(){["profile-title"]="Тестовая подписка",
+            ["subscription-userinfo"]="download=9663676416; upload=2147483648; total=107374182400; expire=1924992000"})
+            with {Active=true,Refresh=true,Source="https://test.example.org/subscriptions/example",Updated=DateTimeOffset.Parse("2026-03-15T12:00:00Z")};
+    }
+
+    static void Subscriptions()
+    {
+        string v=SampleUri(),tls=Tls();
+        var parsed=SubscriptionParser.Parse("\ufeff"+v+"\n"+tls);
+        var node=parsed.Selected;
+        Check(parsed.Nodes.Count==2 && node.Name=="Швеция" && node.Security=="REALITY" && parsed.Nodes[1].Security=="TLS","VLESS TLS and REALITY links");
+        var headers=new Dictionary<string,string>{{"PROFILE-Title","base64:"+B64("Подписка")},{"Profile-Update-Interval","6"},
+            {"subscription-userinfo","upload=3; download=4; total=512; expire=1700000000"},{"X-HWID-Active","true"}};
+        var encoded=SubscriptionParser.Parse(B64(v+"\nss://none\n"+v).TrimEnd('='),headers);
+        Check(encoded.Skipped==2 && encoded.Nodes.Count==1 && encoded.Title=="Подписка","base64 list, title, unsupported and duplicate entries");
+        Check(encoded.DeviceLimit && encoded.Expired && encoded.Download==4 && encoded.Upload==3 && encoded.Total==512 && encoded.Interval==6,"provider metadata, HWID limit and expiry");
+        Throws(()=>encoded.Choose(default).GetAwaiter().GetResult(),"expired list cannot start");
+        var endpoint=new{address=node.Host,port=443,users=new[]{new{id=node.Uuid,flow=node.Flow,encryption="none"}}};
+        var streamSettings=new{network="tcp",security="reality",realitySettings=new{serverName=node.Sni,password=node.PublicKey,shortId="1234",fingerprint="chrome"}};
+        object[] outbounds=[new{protocol="vless",settings=new{vnext=new[]{endpoint}},streamSettings},
+            new{protocol="freedom",tag="ignored"}];
+        var json=JsonSerializer.Serialize(new[]{new{remarks=node.Name,outbounds,inbounds=new[]{new{listen="0.0.0.0",port=8080}},
+            routing=new{rules="not-from-provider"},dns=new{servers=new[]{"example.test"}}}});
+        var xray=SubscriptionParser.Parse(json);
+        var clean=JsonSerializer.Serialize(xray.Selected.Outbound());
+        Check(xray.Selected.Identity==node.Identity && clean.Contains(node.PublicKey) && clean.Contains(node.Flow),"nested Xray VLESS and REALITY password field");
+        Check(!clean.Contains("not-from-provider") && !clean.Contains("0.0.0.0") && !clean.Contains("example.test"),"discard all provider listeners, DNS and routes");
+        var flat=JsonSerializer.Serialize(new{protocol="vless",settings=new{address=node.Host,port=443,id=node.Uuid},streamSettings});
+        Check(SubscriptionParser.Parse(flat).Selected.Uuid==node.Uuid,"new flat Xray VLESS");
+        Check(SubscriptionParser.Parse(clean).Selected.PublicKey==node.PublicKey,"sing-box outbound import");
+        Throws(()=>SubscriptionParser.Parse(v.Replace("type=tcp","type=ws")),"no silent transport change");
+        Throws(()=>SubscriptionParser.Parse(v.Replace("security=reality","security=none")),"no unencrypted profile");
+        Throws(()=>SubscriptionParser.Parse(v.Replace(node.PublicKey,"=" ).Replace("sid=1234","sid=")),"no REALITY to TLS downgrade on invalid key");
+        Throws(()=>SubscriptionParser.Parse(tls.Replace("security=tls","security=tls&allowInsecure=true")),"TLS verification required");
+        Throws(()=>SubscriptionParser.Parse("happ://crypt5/example"),"Happ protected link not accepted");
+        Throws(()=>SubscriptionParser.Parse("<html>sign in</html>"),"reject provider landing page");
+        Throws(()=>SubscriptionParser.Parse(new string('x',SubscriptionParser.MaxBytes+1)),"enforce subscription size limit");
+        Throws(()=>SubscriptionParser.Parse(string.Join("\n",Enumerable.Range(0,257).Select(i=>SampleUri("server-"+i)))),"enforce server count limit");
+        foreach(var host in new[]{"127.0.0.1","169.254.169.254","[::1]","[::ffff:10.0.0.2]","router.local","10.0.0.1","192.168.0.1","100.64.0.1"})
+        {
+            Throws(()=>SubscriptionParser.Link("https://"+host+"/sub"),"reject private source "+host);
+            Throws(()=>SubscriptionParser.Parse(SampleUri("test",host)),"reject private server "+host);
+        }
+        Throws(()=>SubscriptionParser.Link("http://example.org"),"HTTPS subscriptions only");
+        Throws(()=>SubscriptionParser.Link("https://name:pass@example.org"),"no credentials in authority");
+        Check(!PublicTarget.Allowed(IPAddress.Parse("fe80::1")) && PublicTarget.Allowed(IPAddress.Parse("2606:4700:4700::1111")),"public IPv6 filtering");
+        Check(Subscription.Fastest([null,33,8,27])==2,"lowest available latency");
+        Throws(()=>Subscription.Fastest([null,null]),"no implicit unavailable fallback");
+        var previous=parsed with {Index=1,Source="https://provider.example.org/subs/token-for-test",Active=true,Refresh=true};
+        var reordered=SubscriptionParser.Parse(Tls()+"\n"+SampleUri()).PreserveSelection(previous);
+        Check(reordered.Index==0 && reordered.Selected.Uuid!=previous.Selected.Uuid && reordered.Active && reordered.Refresh,"keep selected server through reorder and key rotation");
+        Throws(()=>encoded.PreserveSelection(previous),"do not silently switch missing country");
+        Check(TunnelGuard.IsHapp("happ-xray","Happ Tunnel",OperationalStatus.Up)
+            && !TunnelGuard.IsHapp("happ-xray","Happ Tunnel",OperationalStatus.Down) && !TunnelGuard.IsHapp("Ethernet","Ethernet",OperationalStatus.Up),"detect active Happ adapter");
+        var p=Settings.Factory().Profile();
+        p.Default=Route.Vpn;p.Vless=node;
+        var plan=EnginePlan.Create(p);
+        Check(plan.Native && plan.Tunnel && plan.Tun.Vless==node && plan.Label.Contains("VLESS"),"combine ALT7 and selected server");
+        string config=Routing.Build(plan.Tun,0);
+        Check(config.Contains("\"type\":\"vless\"") && config.Contains("\"detour\":\"vpn\"") && config.Contains("\"packet_encoding\":\"xudp\""),"VLESS routing, XUDP and DNS detour");
+        p.Vpn=VpnConfig.Parse(Config(Key(),Key()));
+        Throws(()=>p.Validated(),"WireGuard and VLESS cannot both be active");
+        Check(!Engines.Brief(previous.Source+" "+v+" "+node.Uuid).Contains("token-for-test") &&
+            !Engines.Brief(v+" "+node.Uuid).Contains(node.Uuid),"diagnostic redaction of URL and UUID");
+        var path=Path.Combine(Directory.CreateDirectory(".cache/tests").FullName,Guid.NewGuid().ToString("N"));
+        var store=new SubscriptionStore(path);
+        try
+        {
+            store.SavePending(previous.Source);store.Save(previous);
+            Check(store.PendingUrl()==previous.Source && store.Load()?.Selected.Uuid==previous.Selected.Uuid,"DPAPI pending link and subscription roundtrip");
+            Check(!File.ReadAllText(store.Pending).Contains("token-for-test")&&!File.ReadAllText(store.FileName).Contains(node.Uuid),"no plaintext secrets in subscription files");
+            Throws(()=>store.Save(previous with {Index=1000}),"refuse invalid replacement");
+            Check(store.Load()!.Selected.Uuid==previous.Selected.Uuid,"previous subscription survives failed replacement");
+            string first=SubscriptionStore.DeviceFor(new Uri(previous.Source),path);
+            Check(first.Length==64 && first==SubscriptionStore.DeviceFor(new Uri("https://provider.example.org/other"),path)
+                && first!=SubscriptionStore.DeviceFor(new Uri("https://other.example.org/sub"),path),"opt-in identifier scoped to the provider origin");
+        }
+        finally
+        {
+            File.Delete(store.Pending);File.Delete(store.FileName);File.Delete(Path.Combine(path,"subscription-installation.dpapi"));
+            if(Directory.Exists(path))Directory.Delete(path);
+        }
+    }
+
+    sealed class FakeSource(string body,int status=200,string? header=null):HttpMessageHandler
+    {
+        internal bool PrivateRequest;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel)
+        {
+            PrivateRequest=request.RequestUri!.Scheme=="https" && !request.Headers.Contains("x-hwid") &&
+                !request.Headers.Contains("x-device-model") && request.Headers.UserAgent.ToString().StartsWith("Moonlithe/");
+            var response=new HttpResponseMessage((HttpStatusCode)status){Content=new StringContent(body)};
+            if(header!=null)response.Headers.Add(header,"true");
+            return Task.FromResult(response);
+        }
+    }
+    static async Task SubscriptionNetwork()
+    {
+        const string url="https://example.org/subs/token-for-test";
+        var fake=new FakeSource(B64(SampleUri()+"\n"+Tls()));
+        var sub=await SubscriptionClient.Fetch(url,false,default,fake);
+        Check(fake.PrivateRequest && sub.Refresh && !sub.SendDeviceId && sub.Source==url,"no device registration by default");
+        foreach(var (status,header,expect) in new (int,string?,string)[]{
+            (404,"x-hwid-not-supported",SubscriptionParser.Device),(200,"x-hwid-limit",SubscriptionParser.Limit),
+            (403,"x-hwid-max-devices-reached",SubscriptionParser.Limit),(502,null,"HTTP 502"),(301,null,"перенаправляет")})
+        {
+            try{await SubscriptionClient.Fetch(url,false,default,new FakeSource("token-for-test",status,header));throw new Exception("Invalid response accepted");}
+            catch(InvalidDataException e){Check(e.Message.Contains(expect)&&!e.Message.Contains("token-for-test"),"safe response "+(header??status.ToString()));}
+        }
+        await SubscriptionClient.CheckEngine(sub);
+        Check(true,"sing-box validates VLESS TLS and REALITY in one batch");
+        await Engines.Check(Routing.Build(new Profile{Default=Route.Vpn,Vless=sub.Selected},0));
+        Check(true,"sing-box validates generated VLESS TUN without enabling it");
+        await LocalVless();
+    }
+
+    // Only loopback listeners and one test-net address mapped by the server to the local HTTP fixture.
+    // The certificate and its private key exist in memory only. Do not install any Windows trust roots.
+    static async Task LocalVless()
+    {
+        using var origin=new TcpListener(IPAddress.Loopback,0);origin.Start();
+        int port=((IPEndPoint)origin.LocalEndpoint).Port;
+        using var rsa=RSA.Create(2048);
+        var csr=new CertificateRequest("CN=test.example.org",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+        var san=new SubjectAlternativeNameBuilder();san.AddDnsName("test.example.org");csr.CertificateExtensions.Add(san.Build());
+        using var certificate=csr.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5),DateTimeOffset.UtcNow.AddHours(1));
+        string cert=certificate.ExportCertificatePem();
+        var tls=new {enabled=true,server_name="test.example.org",certificate=cert,key=rsa.ExportPkcs8PrivateKeyPem(),alpn=new[]{"h2","http/1.1"}};
+        var testRule=new object[]{new {ip_cidr="192.0.2.90/32",action="route",outbound="local",override_address="127.0.0.1",override_port=port},new{action="reject"}};
+        int serverPort=Engines.FreePort();
+        var node=SubscriptionParser.Parse(Tls()).Selected;
+        string Server(int listen,VlessNode n,object options)=>JsonSerializer.Serialize(new{
+            log=new{level="info"},outbounds=new[]{new {type="direct",tag="local"}},
+            inbounds=new[]{new{type="vless",tag="server",listen="127.0.0.1",listen_port=listen,users=new[]{new {uuid=n.Uuid,flow=n.Flow}},tls=options}},
+            route=new{rules=testRule}
+        });
+        async Task RoundTrip(int server,VlessNode target,bool testTls)
+        {
+            int input=Engines.FreePort();
+            var config=JsonNode.Parse(Routing.Build(new Profile{Default=Route.Vpn,Vless=target},0,input))!;
+            var outbound=config["outbounds"]![1]!;
+            outbound["server"]="127.0.0.1";outbound["server_port"]=server;
+            if(testTls)outbound["tls"]!["certificate"]=cert;
+            using var client=await Engines.StartCore(config.ToJsonString());
+            Check(await Echo(input,"192.0.2.90",port,origin),"VLESS "+target.Security+" encrypted client/server roundtrip");
+        }
+        using var local=await Engines.StartCore(Server(serverPort,node,tls));
+        await RoundTrip(serverPort,node,true);
+
+        // The same local TLS endpoint handles the REALITY server's handshake.
+        using var locked=Engines.LockAndCheck(Engines.Core);
+        using var proc=Process.Start(new ProcessStartInfo(locked.Name,"generate reality-keypair")
+            {CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true})!;
+        var keys=Regex.Matches(await proc.StandardOutput.ReadToEndAsync(),@"[a-zA-Z0-9_-]{43}");
+        await proc.WaitForExitAsync();
+        if(proc.ExitCode!=0 || keys.Count!=2)throw new Exception("No test REALITY keypair");
+        var test=SubscriptionParser.Parse(SampleUri(key:keys[1].Value)).Selected;
+        var reality=new {enabled=true,server_name=test.Sni,reality=new {enabled=true,private_key=keys[0].Value,
+            short_id=new[]{test.ShortId},handshake=new {server="127.0.0.1",server_port=serverPort}}};
+        int realPort=Engines.FreePort();
+        using var realServer=await Engines.StartCore(Server(realPort,test,reality));
+        await RoundTrip(realPort,test,false);
+    }
+}

@@ -35,7 +35,7 @@
             <Border BorderThickness="0,1,0,0" Margin="7,12,7,0" Padding="6,17,0,2" BorderBrush="{StaticResource Rim}">
               <StackPanel>
                 <StackPanel Orientation="Horizontal"><Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="#8D95AC" Margin="0,2,8,0"/><TextBlock x:Name="MiniStatus" FontSize="12.5" FontWeight="SemiBold" Text="Выключено"/></StackPanel>
-                <TextBlock Text="Moonlithe  0.2.1" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
+                <TextBlock Text="Moonlithe  0.3.0" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
               </StackPanel>
             </Border>
         </StackPanel>
@@ -101,12 +101,23 @@
       </Grid>
       <ScrollViewer x:Name="ServerPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="0,0,8,0">
+          <Border Style="{StaticResource Card}" Margin="0,0,0,15">
+            <StackPanel>
+              <DockPanel>
+                <Button DockPanel.Dock="Right" x:Name="SubscriptionButton" Click="ManageSubscription" Style="{StaticResource Primary}" Margin="12,0,0,0" Content="Добавить подписку"/>
+                <TextBlock x:Name="SubscriptionTitle" Style="{StaticResource H2}" TextTrimming="CharacterEllipsis"/>
+              </DockPanel>
+              <TextBlock x:Name="SubscriptionInfo" Style="{StaticResource Note}" Margin="0,8,0,0"/>
+              <TextBlock x:Name="RefreshStatus" Style="{StaticResource Note}" Foreground="{StaticResource Warn}"/>
+            </StackPanel>
+          </Border>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <TextBlock x:Name="ServerTitle" Style="{StaticResource H2}"/>
               <TextBlock x:Name="ServerInfo" Style="{StaticResource Note}" Margin="0,8,0,15"/>
               <StackPanel Orientation="Horizontal">
-                 <Button x:Name="Import" Content="Импортировать .conf" Style="{StaticResource Primary}" Click="ImportClick"/>
+                 <Button x:Name="Import" Content="Импортировать .conf" Click="ImportClick"/>
+                 <Button x:Name="UseWireGuard" Content="Выбрать WireGuard" Click="WireGuardClick" Margin="10,0,0,0"/>
                  <Button x:Name="Forget" Foreground="#FFB5BD" Margin="10,0,0,0" Content="Удалить профиль" Click="ForgetClick"/>
               </StackPanel>
               <TextBlock Style="{StaticResource Note}" Text="Ключ хранится в зашифрованном виде в текущей учётной записи Windows. Исходный .conf остаётся на диске." Margin="0,15,0,0"/>

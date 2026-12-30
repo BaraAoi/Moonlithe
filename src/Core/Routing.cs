@@ -10,6 +10,8 @@ internal static class Routing
     {
         p=p.Validated();
         var vpn = p.Uses(Route.Vpn) ? p.Vpn : null;
+        var vless = p.Uses(Route.Vpn) ? p.Vless : null;
+        bool configured = vpn!=null || vless!=null;
         bool dpi=p.Uses(Route.Dpi);
         if(dpi && dpiPort is <1 or >65535) throw new InvalidDataException("Проверь локальный порт ByeDPI.");
         var route = new List<object>();
@@ -28,6 +30,10 @@ internal static class Routing
             if(vpn.Psk!=null) peer["pre_shared_key"]=vpn.Psk;
             endpoints.Add(new { type="wireguard",tag="vpn",system=false,address=vpn.Address,
                 private_key=vpn.PrivateKey,mtu=vpn.Mtu,peers=new[]{peer},domain_resolver="plain-doh" });
+        }
+        if(vless!=null)outputs.Add(vless.Outbound());
+        if(configured)
+        {
             servers.Add(new {type="https",tag="vpn-doh",server="1.1.1.1",detour="vpn",
                 tls=new {enabled=true,server_name="cloudflare-dns.com"}});
         }
@@ -47,12 +53,12 @@ internal static class Routing
         {
             var rule = new Dictionary<string,object>();
             if(names!=null) rule["domain_suffix"]=names;
-            if(choice==Route.Vpn && vpn==null) rule["action"]="reject";
+            if(choice==Route.Vpn && !configured) rule["action"]="reject";
             else
             {
                 rule["action"]="route";
                 rule["server"]=choice==Route.Vpn?"vpn-doh":choice==Route.Dpi?"plain-doh":"system-dns";
-                if (choice==Route.Vpn && !vpn!.HasV6) rule["strategy"]="ipv4_only";
+                if (choice==Route.Vpn && vpn is {HasV6:false}) rule["strategy"]="ipv4_only";
             }
             dnsRules.Add(rule);
         }
@@ -87,7 +93,7 @@ internal static class Routing
                     {
                         var v6=Match();v6["ip_version"]=6;Output(v6,"reject");
                     }
-                    Output(Match(),vpn==null?"reject":"vpn");
+                    Output(Match(),configured?"vpn":"reject");
                     break;
             }
         }

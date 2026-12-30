@@ -68,9 +68,10 @@ try {
             if ($LASTEXITCODE) {throw 'Network tests failed'}
         }
     }
-    dotnet publish src/Moonlithe.csproj -c Release --self-contained false -o Release/Moonlithe
+    $dist = 'Release/Moonlithe-0.3.0'
+    dotnet publish src/Moonlithe.csproj -c Release --self-contained false -o $dist
     if ($LASTEXITCODE) { throw 'Publish failed' }
-    $zip = 'Release/Moonlithe-0.2.1-win-x64.zip'
+    $zip = 'Release/Moonlithe-0.3.0-win-x64.zip'
     # Package an explicit file list so a local config or .conf can never be distributed.
     $files = @('Moonlithe.exe','Moonlithe.dll','Moonlithe.deps.json','Moonlithe.runtimeconfig.json','README.md',
         'engine/sing-box.exe','engine/ciadpi.exe','engine/ByeDPI.LICENSE','engine/sing-box.LICENSE','engine/GPL-3.0.txt','engine/SOURCES.md',
@@ -78,7 +79,7 @@ try {
     $archive = [IO.Compression.ZipFile]::Open((Join-Path $PWD "$zip.tmp"),[IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($file in $files) {
-            $source = Join-Path $PWD "Release/Moonlithe/$file"
+            $source = Join-Path $PWD "$dist/$file"
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$source,"Moonlithe/$file",[IO.Compression.CompressionLevel]::Optimal) | Out-Null
         }
     } finally { $archive.Dispose() }
