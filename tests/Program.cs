@@ -1,0 +1,83 @@
+using Moonlithe;
+using System.IO;
+using System.Windows.Media.Imaging;
+using System.Windows.Media;
+using System.Windows;
+using Application=System.Windows.Application;
+using Size=System.Windows.Size;
+using Button=System.Windows.Controls.Button;
+
+internal static partial class Tests
+{
+    static int checks;
+    static void Check(bool value,string label)
+    {
+        if(!value)throw new Exception("FAILED: "+label);
+        Console.WriteLine("OK  "+label);checks++;
+    }
+    static void Throws(Action action,string label)
+    {
+        try{action();}catch(InvalidDataException){Check(true,label);return;}
+        throw new Exception("Expected rejection: "+label);
+    }
+    [STAThread]
+    static int Main(string[] args)
+    {
+        try
+        {
+            if(args.Contains("--render"))Render();
+            else
+            {
+                if(!args.Contains("--network-only"))Policy();
+                if(args.Contains("--network")||args.Contains("--network-only"))Network().GetAwaiter().GetResult();
+            }
+            Console.WriteLine($"Passed {checks} checks");
+            return 0;
+        }catch(Exception e){Console.Error.WriteLine(e);return 1;}
+    }
+    static void Render()
+    {
+        // Resources are resolved relative to the Moonlithe XAML assembly.
+        var app=new App();app.InitializeComponent();
+        var state=Settings.Factory();
+        var w=new MainWindow(state,true);
+        var root=(FrameworkElement)w.Content;
+        Directory.CreateDirectory(".cache/render");
+        void Snap(string file,int x=1086,int y=792)
+        {
+            var size=new Size(x,y);
+            root.Measure(size);root.Arrange(new Rect(size));root.UpdateLayout();
+            var target=new RenderTargetBitmap(x,y,96,96,PixelFormats.Pbgra32);
+            target.Render(root);
+            using var stream=File.Create(".cache/render/"+file+".png");
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(target));encoder.Save(stream);
+        }
+        Snap("main");
+        Check(w.Rows.Children.Count==state.Rules.Count,"all rules displayed");
+        w.FindBox.Text="Discord.exe";Check(w.Rows.Children.Count==1,"search by application");
+        w.FindBox.Text="";
+        w.OpenEdit(null);w.EditName.Text="My server";w.EditTargets.Text="example.org\nZen.exe";
+        Snap("add");
+        var save=FindButton(w.Overlay,"Сохранить")!;
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(state.Rules.First().Name=="My server" && state.Rules.Count==7,"save in rule editor");
+        var picker=(ModePicker)((System.Windows.Controls.DockPanel)((System.Windows.Controls.Border)w.Rows.Children[0]).Child).Children[1];
+        foreach(var mode in new[]{Route.Vpn,Route.Direct,Route.Dpi}){
+            FindButton(picker,Ui.Label(mode))!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(state.Rules[0].Mode==mode,"mode button "+mode);
+            picker=(ModePicker)((System.Windows.Controls.DockPanel)((System.Windows.Controls.Border)w.Rows.Children[0]).Child).Children[1];
+        }
+        Snap("compact",896,586);
+        w.ShowPage(1);Snap("server");w.ShowPage(2);Snap("check");w.ShowPage(3);Snap("settings");
+        w.Close();app.Shutdown();
+    }
+    static Button? FindButton(DependencyObject parent,string name)
+    {
+        if(parent is Button b && b.Content as string==name)return b;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++)
+            if(FindButton(VisualTreeHelper.GetChild(parent,i),name) is Button match)return match;
+        return null;
+    }
+    static partial void Policy();
+    private static partial Task Network();
+}

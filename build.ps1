@@ -1,0 +1,61 @@
+# Windows x64, PowerShell 7+, .NET SDK 10. Run from a trusted checkout.
+[CmdletBinding()]
+param([switch]$Test,[switch]$Offline,[switch]$NetworkTests)
+$ErrorActionPreference='Stop'
+$env:DOTNET_NOLOGO='1'
+$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
+$env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE='1'
+Push-Location $PSScriptRoot
+try {
+    $env:DOTNET_CLI_HOME=Join-Path $PWD '.cache/dotnet'
+    $env:NUGET_PACKAGES=Join-Path $PWD '.cache/nuget'
+    New-Item -ItemType Directory -Force -Path .cache,vendor | Out-Null
+    function Install-EngineFile($FileName,$Hash,$Url,$ZipHash) {
+        $dest = "vendor/$FileName"
+        if ((Test-Path -LiteralPath $dest) -and (Get-FileHash $dest).Hash -eq $Hash) {return}
+        if ($Offline) {throw "Missing or unexpected file in offline build: $dest"}
+        $zip = ".cache/$($Url.Split('/')[-1])"
+        if (!(Test-Path $zip) -or (Get-FileHash $zip).Hash -ne $ZipHash) {
+            Invoke-WebRequest -Uri $Url -OutFile $zip
+        }
+        if ((Get-FileHash $zip).Hash -ne $ZipHash) {throw "Unexpected archive SHA256: $zip"}
+        $read = [IO.Compression.ZipFile]::OpenRead((Join-Path $PWD $zip))
+        try {
+            $entry = @($read.Entries | Where-Object Name -eq $FileName)
+            if ($entry.Count -ne 1) {throw "Expected exactly one $FileName"}
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry[0],(Join-Path $PWD $dest),$true)
+        } finally {$read.Dispose()}
+        if ((Get-FileHash $dest).Hash -ne $Hash) {throw "Unexpected SHA256: $dest"}
+    }
+    Install-EngineFile 'sing-box.exe' 'A6537F3611A5B3859569D4669CC25668D6989D90B2345782E8B94754A7FD168C' 'https://github.com/SagerNet/sing-box/releases/download/v1.14.12/sing-box-1.14.12-windows-amd64.zip' '9AC21F14AA2B5E7C9F93109959403FCDBCE16932AF774E134C34F0EE0DA89A47'
+    Install-EngineFile 'ciadpi.exe' 'EB53CEEEB981CC6735AC24BB1E51E725280B86630E80FDF19DDC4EE4A5B54EF4' 'https://github.com/hufrea/byedpi/releases/download/v0.17.3/byedpi-17.3-x86_64-w64.zip' '70D2C94147193CB915F9C6EB5144B8D404DACBCFA90BDA2383B6B211AFAFA456'
+    if ($Test -or $NetworkTests) {
+        dotnet build tests/Moonlithe.Tests.csproj -c Release
+        if ($LASTEXITCODE) {throw 'Build failed'}
+        $tester = './tests/bin/Release/net10.0-windows/Moonlithe.Tests.exe'
+        & $tester
+        if ($LASTEXITCODE) {throw 'Unit tests failed'}
+        & $tester --render
+        if ($LASTEXITCODE) {throw 'WPF render failed'}
+        if ($NetworkTests) {
+            & $tester --network-only
+            if ($LASTEXITCODE) {throw 'Network tests failed'}
+        }
+    }
+    dotnet publish src/Moonlithe.csproj -c Release --self-contained false -o Release/Moonlithe
+    if ($LASTEXITCODE) { throw 'Publish failed' }
+    $zip = 'Release/Moonlithe-0.1.0-win-x64.zip'
+    # Package an explicit file list so a local config or .conf can never be distributed.
+    $files = @('Moonlithe.exe','Moonlithe.dll','Moonlithe.deps.json','Moonlithe.runtimeconfig.json','README.md',
+        'engine/sing-box.exe','engine/ciadpi.exe','engine/ByeDPI.LICENSE','engine/sing-box.LICENSE','engine/GPL-3.0.txt','engine/SOURCES.md',
+        'server/README.md','server/setup.sh')
+    $archive = [IO.Compression.ZipFile]::Open((Join-Path $PWD "$zip.tmp"),[IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in $files) {
+            $source = Join-Path $PWD "Release/Moonlithe/$file"
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$source,"Moonlithe/$file",[IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    } finally { $archive.Dispose() }
+    Move-Item -LiteralPath "$zip.tmp" -Destination $zip -Force
+    Get-FileHash $zip | Format-List
+} finally {Pop-Location}

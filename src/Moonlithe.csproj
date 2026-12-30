@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>Moonlithe</AssemblyName>
+    <RootNamespace>Moonlithe</RootNamespace>
+    <Version>0.1.0</Version>
+    <ApplicationIcon>Moonlithe.ico</ApplicationIcon>
+    <StartupObject>Moonlithe.Program</StartupObject>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=/_/src</PathMap>
+    <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="../vendor/sing-box.exe;../vendor/ciadpi.exe;../vendor/*.LICENSE;../vendor/GPL-3.0.txt;../vendor/SOURCES.md" Link="engine/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="../server/setup.sh;../server/README.md" Link="server/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="../README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../README.md')"/>
+    <Resource Include="Moonlithe.ico" />
+  </ItemGroup>
+</Project>

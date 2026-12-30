@@ -1,0 +1,414 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using System.ComponentModel;
+using Microsoft.Win32;
+using Forms=System.Windows.Forms;
+
+
+namespace Moonlithe;
+
+public partial class MainWindow : Window
+{
+    readonly Settings settings;
+    readonly Session session=new();
+    readonly DispatcherTimer watch=new(){Interval=TimeSpan.FromSeconds(2)};
+    readonly Forms.NotifyIcon? tray;
+    readonly Forms.ToolStripMenuItem? trayToggle;
+    readonly bool preview;
+    bool busy,dirty,exit,closed;
+    int page,editing=-1;
+    string? notice;
+    const string StartupKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    public MainWindow(Settings state,bool renderOnly=false)
+    {
+        settings=state;preview=renderOnly;
+        InitializeComponent();
+        if(!preview)
+        {
+            Width=Math.Min(Width,SystemParameters.WorkArea.Width-8);
+            Height=Math.Min(Height,SystemParameters.WorkArea.Height-8);
+            var menu=new Forms.ContextMenuStrip();
+            menu.Items.Add("Открыть Moonlithe",null,(_,_)=>Dispatcher.InvokeAsync(Reveal));
+            trayToggle=new Forms.ToolStripMenuItem("Включить правила",null,(_,_)=>Dispatcher.InvokeAsync(async ()=>{
+                if(busy||Overlay.IsVisible)return;
+                Reveal();await Toggle();
+            }));
+            menu.Items.Add(trayToggle);
+            menu.Items.Add("Выйти",null,(_,_)=>Dispatcher.InvokeAsync(ExitApp));
+            using var stream=Application.GetResourceStream(new Uri("Moonlithe.ico",UriKind.Relative)).Stream;
+            tray=new Forms.NotifyIcon{Text="Moonlithe",Icon=new System.Drawing.Icon(stream),ContextMenuStrip=menu,Visible=true};
+            tray.DoubleClick+=(_,_)=>Dispatcher.InvokeAsync(Reveal);
+            watch.Tick+=async (_,_)=>{
+                if(!busy && session.Active && !session.Healthy)
+                {
+                    Busy(true);
+                    await session.Stop(); dirty=false;
+                    SetNotice("Сетевой процесс остановился. Проверь компоненты и включи правила заново.");
+                    tray?.ShowBalloonTip(5000,"Moonlithe","Обработка трафика остановлена.",Forms.ToolTipIcon.Warning);
+                    Busy(false);
+                }
+            };
+            watch.Start();
+        }
+        GlobalMode.Chosen+=mode=> {settings.Default=mode;Changed();};
+        EditMode.Chosen+=mode=>{EditHint.Foreground=Brush("Muted");EditHint.Text=Ui.Hint(mode);};
+        Refresh();ShowPage(0);
+    }
+    Brush Brush(string name)=>(Brush)FindResource(name);
+    static Visibility ShowIf(bool value)=>value?Visibility.Visible:Visibility.Collapsed;
+    void Refresh()
+    {
+        GlobalMode.Set(settings.Default);
+        TrayOption.IsChecked=settings.CloseToTray;StartupOption.IsChecked=settings.StartHidden;AltOption.IsChecked=settings.AlternateDpi;
+        Forget.Visibility=ShowIf(settings.Server!=null);
+        if(settings.Server==null)
+        {
+            ServerTitle.Text="Профиль WireGuard не добавлен";
+            ServerInfo.Text="Без сервера можно использовать «Анти-DPI» и «Напрямую». Если включить правила без профиля, подключения с пометкой VPN будут заблокированы.";
+            ServerLink.Content="＋  Подключить сервер";
+        }
+        else try
+        {
+            var cfg=Vault.Open(settings.Server);
+            ServerTitle.Text=$"WireGuard   ·   {cfg.Endpoint}:{cfg.Port}";
+            ServerInfo.Text=$"Профиль добавлен   ·   {string.Join(", ",cfg.Address)}\nVPN применяется только к выбранным целям. При выключенных правилах весь трафик идёт напрямую.";
+            ServerLink.Content="WireGuard   ·   Профиль";
+        }
+        catch
+        {
+            ServerTitle.Text="Профиль недоступен";
+            ServerInfo.Text="Не удалось расшифровать данные в этой учётной записи Windows. Импортируй .conf заново.";
+            ServerLink.Content="Проверить сервер";
+        }
+        Prediction.Text="";CheckResult.Text="";
+        BuildRows();UpdateStatus();
+    }
+
+    void UpdateStatus()
+    {
+        bool on=session.Active;
+        bool noVpn=settings.Server==null && (settings.Default==Route.Vpn||settings.Rules.Any(r=>r.Mode==Route.Vpn));
+        Landscape.Active=on;Landscape.InvalidateVisual();
+        HeroTitle.Text=busy?"Применяем настройки…":on?"Правила включены":"Правила выключены";
+        StatusDot.Fill=busy?Brush("Warn"):on?Brush("Mint"):Brush("Muted");
+        MiniStatus.Text=busy?"Подожди…":on?"Включено":"Выключено";
+        if(tray!=null)tray.Text="Moonlithe  ·  "+MiniStatus.Text;
+        if(trayToggle!=null) trayToggle.Text=on?"Выключить правила":"Включить правила";
+        ConnectText.Text=busy?"Подожди…":on?"Выключить":"Включить";
+        Connect.Background=Brush(on?"Mint":"Lilac");
+        int d=settings.Rules.Count(x=>x.Mode==Route.Dpi),v=settings.Rules.Count(x=>x.Mode==Route.Vpn);
+        HeroLine.Text=on?(dirty?"Есть изменения, которые нужно применить":$"Анти-DPI   {d}     ·     VPN   {v}     ·     Остальные — {Ui.Label(settings.Default).ToLowerInvariant()}")
+            :"Все подключения идут напрямую";
+        NoticeText.Text=dirty ? "Изменения сохранены. Перезапусти правила, чтобы они вступили в силу." :
+            notice ?? (noVpn?"Сервер не добавлен. При включении цели с режимом VPN будут заблокированы.":"");
+        ApplyButton.Visibility=ShowIf(dirty);
+        ApplyButton.IsEnabled=!busy;
+        DismissButton.Visibility=ShowIf(!dirty && notice!=null);
+        Notice.Visibility=ShowIf(NoticeText.Text.Length!=0);
+        NoticeText.Foreground=Brush(noVpn&&!dirty?"Warn":"Ink");
+        ServerLink.Visibility=ShowIf(page!=1);
+    }
+    void Busy(bool value)
+    {
+        busy=value;ContentGrid.IsEnabled=!value;ServerLink.IsEnabled=!value;
+        UpdateStatus();
+    }
+    void SetNotice(string? message){notice=message;UpdateStatus();}
+    void Dismiss(object sender,RoutedEventArgs e)=>SetNotice(null);
+    void Changed(bool effect=true)
+    {
+        try
+        {
+            if(!preview)Vault.Save(settings,Vault.DefaultPath);
+            notice=null;
+            if(session.Active&&effect)dirty=true;
+        }
+        catch(Exception ex)
+        {
+            Error("Не удалось сохранить настройки.\n"+ex.Message);
+            try
+            {
+                var old=Vault.Read(Vault.DefaultPath);
+                settings.Rules=old.Rules;settings.Default=old.Default;settings.Server=old.Server;
+                settings.CloseToTray=old.CloseToTray;settings.AlternateDpi=old.AlternateDpi;settings.StartHidden=old.StartHidden;
+            }catch{notice="Изменения не сохранены. Проверь доступ к папке настроек.";}
+        }
+        Refresh();
+    }
+    void BuildRows()
+    {
+        var term=FindBox.Text.Trim();
+        FindHint.Visibility=ShowIf(term=="");
+        Rows.Children.Clear();
+        int n=0;
+        foreach(var rule in settings.Rules)
+        {
+            if(term.Length>0 && !rule.Targets().Append(rule.Name).Any(x=>x.Contains(term,StringComparison.OrdinalIgnoreCase)))continue;
+            var line=new Border{BorderBrush=Brush("Rim"),BorderThickness=new Thickness(0,n++>0?1:0,0,0),Padding=new Thickness(4,0,2,0), Height=56};
+            var dock=new DockPanel();
+            var edit=new Button{Content="\uE70F",Style=(Style)FindResource("IconButton"),ToolTip="Изменить или удалить правило",Margin=new Thickness(9,0,1,0)};
+            edit.Click+=(_,_)=>OpenEdit(rule);
+            DockPanel.SetDock(edit,Dock.Right);dock.Children.Add(edit);
+            var picker=new ModePicker();picker.Set(rule.Mode);
+            picker.Chosen+=value=>{rule.Mode=value; Changed();};
+            DockPanel.SetDock(picker,Dock.Right);dock.Children.Add(picker);
+            var item=new Button{Background=Brushes.Transparent,Padding=new Thickness(0,4,0,4),Margin=new Thickness(0,2,6,2),
+                HorizontalContentAlignment=HorizontalAlignment.Stretch,ToolTip="Изменить   ·   "+string.Join(", ",rule.Targets().Take(8))};
+            item.Click+=(_,_)=>OpenEdit(rule);
+            var left=new DockPanel();
+            var icon=Ui.Badge(rule.Name);
+            icon.Margin=new Thickness(0,0,12,0);
+            left.Children.Add(icon);
+            var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+            labels.Children.Add(new TextBlock{Text=rule.Name,FontWeight=FontWeights.SemiBold,FontSize=14,TextTrimming=TextTrimming.CharacterEllipsis});
+            labels.Children.Add(new TextBlock{Text=rule.Summary,Margin=new Thickness(0,2,0,0),FontWeight=FontWeights.Normal,
+                FontSize=12,Foreground=Brush("Muted"),TextTrimming=TextTrimming.CharacterEllipsis});
+            left.Children.Add(labels);item.Content=left;dock.Children.Add(item);
+            line.Child=dock;Rows.Children.Add(line);
+        }
+        if(n==0)Rows.Children.Add(new TextBlock{Text=term.Length==0?"Здесь появятся твои правила. Нажми «Добавить».":"Совпадений нет. Измени запрос или добавь правило.",
+            Foreground=Brush("Muted"),HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(12,30,12,30)});
+        Count.Text=term.Length==0?n.ToString():$"{n} из {settings.Rules.Count}";
+    }
+    void Search(object sender,TextChangedEventArgs e){if(Rows!=null)BuildRows();}
+    internal void ShowPage(int index)
+    {
+        page=index;
+        FrameworkElement[] pages=[RulesPage,ServerPage,CheckPage,SettingsPage];
+        Button[] nav=[NavRules,NavServer,NavCheck,NavSettings];
+        string[] titles=["Маршруты","Сервер VPN","Проверка","Настройки"];
+        for(int i=0;i<pages.Length;i++)
+        {
+            nav[i].Background=i==page?Ui.Color("#2B263F"):Brushes.Transparent;
+            nav[i].Foreground=Brush(i==page?"Lilac":"Muted");
+            pages[i].Visibility=ShowIf(i==page);
+        }
+        PageTitle.Text=titles[page];ServerLink.Visibility=ShowIf(page!=1);
+        if(page==2)Predict();
+    }
+    void Navigate(object sender,RoutedEventArgs e)=>ShowPage(int.Parse((string)((Button)sender).Tag));
+    void AddClick(object sender,RoutedEventArgs e)=>OpenEdit(null);
+    internal void OpenEdit(Rule? rule)
+    {
+        editing=rule==null?-1:settings.Rules.IndexOf(rule);
+        EditTitle.Text=rule==null?"Новое правило":"Изменить правило";
+        EditName.Text=rule?.Name??"";
+        EditTargets.Text=rule==null?"":string.Join(Environment.NewLine,rule.Targets());
+        EditMode.Set(rule?.Mode??Route.Dpi);
+        RemoveRule.Visibility=ShowIf(editing>=0);
+        EditHint.Text=Ui.Hint(EditMode.Value);EditHint.Foreground=Brush("Muted");
+        Overlay.Visibility=Visibility.Visible;EditName.Focus();
+    }
+    void CancelClick(object sender,RoutedEventArgs e)=>Overlay.Visibility=Visibility.Collapsed;
+    void SaveClick(object sender,RoutedEventArgs e)
+    {
+        try
+        {
+            var rule=Rule.Create(EditName.Text,EditTargets.Text,EditMode.Value);
+            var temp=settings.Profile(false);
+            if(editing>=0) temp.Rules[editing]=rule;else temp.Rules.Insert(0,rule);
+            settings.Rules=temp.Validated().Rules;
+            Overlay.Visibility=Visibility.Collapsed;
+            if(editing<0){FindBox.Clear();ListScroll.ScrollToTop();}
+            Changed();
+        }
+        catch(Exception ex){EditHint.Text=ex.Message;EditHint.Foreground=Brush("Warn");}
+    }
+    void RemoveClick(object sender,RoutedEventArgs e)
+    {
+        if(editing>=0 && Confirm($"Удалить правило «{settings.Rules[editing].Name}»?"))
+        {
+            settings.Rules.RemoveAt(editing);Overlay.Visibility=Visibility.Collapsed;Changed();
+        }
+    }
+    void PickApp(object sender,RoutedEventArgs e)
+    {
+        var dlg=new OpenFileDialog{Title="Выбери программу",Filter="Приложения Windows|*.exe",Multiselect=true};
+        if(dlg.ShowDialog(this)!=true)return;
+        EditTargets.Text=string.Join(Environment.NewLine,new[]{EditTargets.Text.Trim()}.Concat(dlg.SafeFileNames).Where(x=>x.Length>0));
+    }
+    async void ImportClick(object sender,RoutedEventArgs e)
+    {
+        var dlg=new OpenFileDialog{Title="Клиентский профиль WireGuard",Filter="WireGuard|*.conf"};
+        if(dlg.ShowDialog(this)!=true)return;
+        try
+        {
+            var server=VpnConfig.LoadFile(dlg.FileName);
+            if(!Confirm($"Использовать сервер {server.Endpoint}:{server.Port} для правил VPN?\n\nПодключай только доверенные профили. Адреса DNS и маршруты определяет Moonlithe."))return;
+            Busy(true);
+            var plan=new Profile{Default=Route.Vpn,Vpn=server};
+            await Task.Run(()=>Engines.Check(Routing.Build(plan,0)));
+            settings.Server=Vault.Seal(server);
+            Changed();SetNotice("Профиль проверен локально. Выбери VPN в разделе «Маршруты».");
+        }
+        catch(Exception ex){Error("Не удалось импортировать профиль.\n"+Engines.Brief(ex.Message));}
+        finally{Busy(false);}
+    }
+    void ForgetClick(object sender,RoutedEventArgs e)
+    {
+        if(session.Active){SetNotice("Сначала выключи правила, чтобы отключить сервер.");return;}
+        if(Confirm("Удалить сохранённый профиль из Moonlithe? Исходный .conf и сервер останутся без изменений."))
+            {settings.Server=null;Changed();}
+    }
+    void OpenServer(object sender,RoutedEventArgs e)
+    {
+        try{Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"server")){UseShellExecute=true});}
+        catch(Exception ex){Error(ex.Message);}
+    }
+    void Predict()
+    {
+        try
+        {
+            var match=settings.Profile(false).Preview(TestDomain.Text,TestApp.Text);
+            Prediction.Foreground=Brush(match.Mode==Route.Vpn&&settings.Server==null?"Warn":"Mint");
+            Prediction.Text=Ui.Label(match.Mode)+"   ·   "+match.Match+(match.Mode==Route.Vpn && settings.Server==null?"   ·   нет сервера":"");
+        }
+        catch(Exception ex){Prediction.Foreground=Brush("Warn");Prediction.Text=ex.Message;}
+    }
+    void PreviewClick(object sender,RoutedEventArgs e)=>Predict();
+    async void CheckClick(object sender,RoutedEventArgs e)
+    {
+        CheckButton.IsEnabled=false;CheckResult.Text="Проверяю ядро и локальный прокси…";CheckResult.Foreground=Brush("Muted");
+        try
+        {
+            var p=settings.Profile();
+            await Task.Run(async ()=>{
+                var port=Engines.FreePort();
+                await Engines.Check(Routing.Build(p,port));
+                using var dpi=await Engines.StartProxy(port,p.AlternateDpi);
+            });
+            CheckResult.Foreground=Brush("Mint");
+            CheckResult.Text="✓  Оба файла совпадают с проверенными версиями\n✓  sing-box принял настройки маршрутов\n✓  ByeDPI ответил по SOCKS5 на этом ПК\n\nДоступность сайтов и сервера этим тестом не проверяется.";
+        }
+        catch(Exception ex){CheckResult.Foreground=Brush("Warn");CheckResult.Text=Engines.Brief(ex.Message);}
+        finally{CheckButton.IsEnabled=true;}
+    }
+    void OptionsClick(object sender,RoutedEventArgs e)
+    {
+        if(sender==StartupOption && !preview)
+        {
+            try
+            {
+                using var key=Registry.CurrentUser.CreateSubKey(StartupKey,true);
+                if(StartupOption.IsChecked==true)key.SetValue("Moonlithe",$"\"{Environment.ProcessPath}\" --tray");
+                else key.DeleteValue("Moonlithe",false);
+            }catch(Exception ex){StartupOption.IsChecked=settings.StartHidden;Error(ex.Message);return;}
+        }
+        settings.CloseToTray=TrayOption.IsChecked==true;
+        settings.StartHidden=StartupOption.IsChecked==true;
+        settings.AlternateDpi=AltOption.IsChecked==true;
+        Changed(sender==AltOption);
+    }
+    void ExportClick(object sender,RoutedEventArgs e)
+    {
+        var dlg=new SaveFileDialog{Filter="Правила Moonlithe|*.json",FileName="moonlithe-rules.json"};
+        if(dlg.ShowDialog(this)!=true)return;
+        try
+        {
+            if(dlg.FileName.Equals(Vault.DefaultPath,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Выбери другую папку.");
+            File.WriteAllText(dlg.FileName,JsonSerializer.Serialize(new{settings.Default,settings.Rules},new JsonSerializerOptions{WriteIndented=true}));
+            SetNotice("Правила экспортированы без ключей и данных сервера.");
+        }catch(Exception ex){Error(ex.Message);}
+    }
+    void RestoreClick(object sender,RoutedEventArgs e)
+    {
+        var dlg=new OpenFileDialog{Filter="Правила Moonlithe|*.json"};
+        if(dlg.ShowDialog(this)!=true)return;
+        try
+        {
+            if(new FileInfo(dlg.FileName).Length>2_000_000)throw new InvalidDataException("Слишком большой файл.");
+            using var doc=JsonDocument.Parse(File.ReadAllText(dlg.FileName));
+            var root=doc.RootElement;
+            var plan=new Profile{Rules=root.GetProperty("Rules").Deserialize<List<Rule>>()!,Default=root.GetProperty("Default").Deserialize<Route>()};
+            plan.Validated();
+            if(!Confirm($"Заменить текущие правила? Загружено {plan.Rules.Count}. Общий режим — {Ui.Label(plan.Default)}."))return;
+            settings.Rules=plan.Rules;settings.Default=plan.Default;FindBox.Clear();Changed();
+        }
+        catch(Exception ex){Error("Некорректный файл правил.\n"+Engines.Brief(ex.Message));}
+    }
+    void ResetClick(object sender,RoutedEventArgs e)
+    {
+        if(!Confirm("Вернуть начальный список правил? Твои правила будут заменены, профиль сервера сохранится."))return;
+        settings.Rules=Settings.Factory().Rules;settings.Default=Route.Direct;FindBox.Clear();Changed();
+    }
+    async Task Toggle(bool apply=false)
+    {
+        if(busy||preview)return;
+        try
+        {
+            var plan=settings.Profile(false);
+            bool direct=!plan.Uses(Route.Vpn)&&!plan.Uses(Route.Dpi);
+            bool stop=session.Active && (!apply||direct);
+            if(!stop)
+            {
+                if(direct){SetNotice("Все маршруты уже прямые. Включать сетевое ядро не требуется.");return;}
+                if(plan.Uses(Route.Vpn))
+                {
+                    if(settings.Server!=null)plan.Vpn=Vault.Open(settings.Server);
+                    else if(!Confirm("Профиль WireGuard не добавлен. Пока правила включены, выбранные для VPN подключения будут заблокированы. Продолжить?"))return;
+                }
+            }
+            notice=null;
+            Busy(true);
+            if(stop)await session.Stop();else await session.Apply(plan);
+            dirty=false;
+        }
+        catch(Exception ex)
+        {
+            if(!session.Active)dirty=false;
+            var reason=ex is Win32Exception {NativeErrorCode:1223} ? "Запуск отменён в окне Windows." : Engines.Brief(ex.Message);
+            if(dirty)Error(reason);else notice=reason;
+        }
+        finally{Busy(false);}
+    }
+    async void ApplyClick(object sender,RoutedEventArgs e)=>await Toggle(true);
+    async void ConnectClick(object sender,RoutedEventArgs e)=>await Toggle();
+    void Error(string text)=>MessageBox.Show(this,text,"Moonlithe",MessageBoxButton.OK,MessageBoxImage.Warning);
+    bool Confirm(string text)=>MessageBox.Show(this,text,"Moonlithe",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+    void KeyHandler(object sender,KeyEventArgs e)
+    {
+        if(busy)return;
+        if(Overlay.IsVisible)
+        {
+            if(e.Key==Key.Escape)CancelClick(this,e);
+            if(e.Key==Key.Enter && Keyboard.Modifiers==ModifierKeys.Control)SaveClick(this,e);
+            return;
+        }
+        if(Keyboard.Modifiers==ModifierKeys.Control&&e.Key==Key.F){ShowPage(0);FindBox.Focus();FindBox.SelectAll();}
+        if(Keyboard.Modifiers==ModifierKeys.Control&&e.Key==Key.N){ShowPage(0);OpenEdit(null);}
+        if(e.Key==Key.Escape)FindBox.Clear();
+    }
+    public void Reveal(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();}
+    void Minimize(object sender,RoutedEventArgs e)=>WindowState=WindowState.Minimized;
+    void Maximize(object sender,RoutedEventArgs e)=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;
+    void StateChangedHandler(object? sender,EventArgs e)
+    {
+        if(Shell==null)return;
+        Shell.Margin=new Thickness(WindowState==WindowState.Maximized?8:0);
+        MaxButton.Content=WindowState==WindowState.Maximized?"\uE923":"\uE922";
+    }
+    void CloseButton(object sender,RoutedEventArgs e)=>Close();
+    void ExitClick(object sender,RoutedEventArgs e)=>ExitApp();
+    void ExitApp(){if(!busy){exit=true;Close();}}
+    async void WindowClosing(object? sender,CancelEventArgs e)
+    {
+        if(closed||preview)return;
+        if(!exit&&settings.CloseToTray){e.Cancel=true;Hide();return;}
+        if(busy){e.Cancel=true;return;}
+        if(session.Active)
+        {
+            e.Cancel=true;Busy(true);
+            await session.Stop();closed=true;
+            _=Dispatcher.InvokeAsync(Close);
+        }
+    }
+    public void Cleanup()
+    {
+        watch.Stop(); session.Dispose();
+        if(tray!=null){tray.Visible=false;tray.ContextMenuStrip?.Dispose();tray.Icon?.Dispose();tray.Dispose();}
+    }
+}

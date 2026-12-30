@@ -1,0 +1,204 @@
+using System.Globalization;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+
+namespace Moonlithe;
+
+[JsonConverter(typeof(JsonStringEnumConverter<Route>))]
+public enum Route { Direct, Dpi, Vpn }
+
+public sealed class Rule
+{
+    public string Name { get; set; } = "";
+    public string[] Domains { get; set; } = [];
+    public string[] Apps { get; set; } = [];
+    public Route Mode { get; set; }
+    public string[] Addresses { get; set; } = [];
+
+    [JsonIgnore] public string Summary => string.Join("  ·  ", Apps.Concat(Domains).Concat(Addresses).Take(2))
+        + (Apps.Length + Domains.Length + Addresses.Length > 2 ? $"  +{Apps.Length+Domains.Length+Addresses.Length-2}" : "");
+
+    public static Rule Create(string name, string targets, Route mode)
+    {
+        if (targets.Length > 16384) throw new InvalidDataException("Слишком длинный список адресов.");
+        var domains = new List<string>();
+        var apps = new List<string>();
+        var addresses = new List<string>();
+        foreach (var target in targets.Split(['\r','\n',',',';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !target.Contains("://"))
+                apps.Add(NormalizeApp(target));
+            else
+            {
+                var domain = NormalizeHost(target);
+                if (IPAddress.TryParse(domain, out _)) addresses.Add(domain);
+                else domains.Add(domain);
+            }
+        }
+        var result = new Rule { Name = name.Trim(), Mode = mode, Apps = apps.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+            Domains = domains.Distinct().ToArray(), Addresses = addresses.Distinct().ToArray() };
+        if (result.Name.Length == 0) result.Name = result.Targets().FirstOrDefault() ?? "";
+        if (result.Name.Length is 0 or > 48 || result.Name.Any(char.IsControl))
+            throw new InvalidDataException("Введи название до 48 символов или укажи короткий адрес.");
+        if (!result.Targets().Any()) throw new InvalidDataException("Добавь домен, IP-адрес или имя программы с .exe.");
+        if (!Enum.IsDefined(mode)) throw new InvalidDataException("Неизвестный режим правила.");
+        return result;
+    }
+
+    public IEnumerable<string> Targets() => Apps.Concat(Domains).Concat(Addresses);
+
+    public static string NormalizeHost(string value)
+    {
+        var host = value.Trim();
+        if (host.StartsWith("*.")) host = host[2..];
+        if (host.Length == 0 || host.Length > 2048 || host.Any(char.IsWhiteSpace))
+            throw new InvalidDataException("Проверь адрес. Каждая цель вводится с новой строки.");
+        if (IPAddress.TryParse(host, out var address)) return address.ToString();
+        if (!host.Contains("://")) host = "https://" + host;
+        if (!Uri.TryCreate(host, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
+            || uri.UserInfo != "" || host.Contains('\\'))
+            throw new InvalidDataException("Нужен домен или IP без логина и пароля.");
+        string domain;
+        try { domain = new IdnMapping { UseStd3AsciiRules = true }.GetAscii(uri.IdnHost.TrimEnd('.')).ToLowerInvariant(); }
+        catch (ArgumentException) { throw new InvalidDataException("Некорректное доменное имя."); }
+        if (IPAddress.TryParse(domain, out address)) return address.ToString();
+        if (domain.Length > 253 || !domain.Contains('.') || domain.Split('.').Any(x => x.Length is 0 or > 63))
+            throw new InvalidDataException("Укажи полный домен, например example.org.");
+        return domain;
+    }
+
+    public static string NormalizeApp(string value)
+    {
+        string file = value.Trim().Trim('"');
+        if (file.Contains('\\') && Path.IsPathFullyQualified(file)) file = Path.GetFileName(file);
+        if (!Regex.IsMatch(file, @"^[\p{L}\p{N}_+()\- .]{1,120}\.exe$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            || file.StartsWith('.') || file.StartsWith(' '))
+            throw new InvalidDataException("Проверь имя приложения, например Discord.exe.");
+        if (file.Equals("ciadpi.exe", StringComparison.OrdinalIgnoreCase) || file.Equals("sing-box.exe", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Сетевые компоненты Moonlithe всегда подключаются напрямую.");
+        return file;
+    }
+}
+
+public sealed class Settings
+{
+    public List<Rule> Rules { get; set; } = [];
+    public Route Default { get; set; } = Route.Direct;
+    public string? Server { get; set; } // DPAPI CurrentUser only
+    public bool CloseToTray { get; set; } = true;
+    public bool AlternateDpi { get; set; }
+    public bool StartHidden { get; set; }
+
+    public static Settings Factory() => new() { Rules = [
+        Rule.Create("YouTube", "youtube.com,youtu.be,googlevideo.com,ytimg.com,youtube-nocookie.com,youtubei.googleapis.com,yt3.ggpht.com,yt3.googleusercontent.com",Route.Dpi),
+        Rule.Create("Discord", "Discord.exe,discord.com,discord.gg,discordapp.com,discordapp.net,discord.media,discordcdn.com,discordstatus.com",Route.Dpi),
+        Rule.Create("Telegram", "Telegram.exe,telegram.org,t.me,telegram.me",Route.Direct),
+        Rule.Create("Steam", "steam.exe,steamwebhelper.exe,steampowered.com,steamcommunity.com,steamstatic.com",Route.Direct),
+        Rule.Create("Spotify", "Spotify.exe,spotify.com,scdn.co,spotifycdn.com",Route.Direct),
+        Rule.Create("ChatGPT", "chatgpt.com,openai.com,oaistatic.com,oaiusercontent.com",Route.Direct)
+    ]};
+
+    public Profile Profile(bool includeKeys = true) => new Profile {
+        Default = Default, Rules = Rules.ToList(), AlternateDpi = AlternateDpi,
+        Vpn = includeKeys && Server is not null ? Vault.Open(Server) : null
+    }.Validated();
+}
+
+public sealed class Profile
+{
+    public Route Default { get; set; }
+    public List<Rule> Rules { get; set; } = [];
+    public bool AlternateDpi { get; set; }
+    public VpnConfig? Vpn { get; set; }
+    public bool Uses(Route mode) => Default==mode || Rules.Any(x => x.Mode==mode);
+    public Profile Validated()
+    {
+        if (!Enum.IsDefined(Default) || Rules.Count>256) throw new InvalidDataException("Допустимо до 256 правил.");
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        Rules = Rules.Select(r => Rule.Create(r.Name, string.Join("\n", r.Targets()),r.Mode)).ToList();
+        foreach(var rule in Rules)
+        {
+            if (!names.Add(rule.Name)) throw new InvalidDataException($"Название «{rule.Name}» уже занято.");
+            foreach(var value in rule.Targets())
+            {
+                if (!map.TryAdd(value,rule.Name)) throw new InvalidDataException($"«{value}» уже есть в правиле «{map[value]}». Измени это правило.");
+                if (map.Count>1500) throw new InvalidDataException("Слишком много адресов. Максимум 1500.");
+            }
+        }
+        Vpn?.Validate();
+        return this;
+    }
+
+    public IEnumerable<(string Domain,Rule Rule)> Domains() => Rules
+        .SelectMany(r => r.Domains.Select(d => (Domain:d,Rule:r))).OrderByDescending(x=>x.Domain.Length);
+    public (Route Mode,string Match) Preview(string host, string process)
+    {
+        var domain = string.IsNullOrWhiteSpace(host) ? "" : Rule.NormalizeHost(host);
+        if (domain == "" && string.IsNullOrWhiteSpace(process)) throw new InvalidDataException("Для проверки введи домен или имя программы.");
+        if (IPAddress.TryParse(domain,out var ip) && IsLocal(ip)) return (Route.Direct,"Локальная сеть");
+        foreach(var item in Domains())
+            if (domain==item.Domain || domain.EndsWith("."+item.Domain, StringComparison.OrdinalIgnoreCase))
+                return (item.Rule.Mode, item.Rule.Name+" · "+item.Domain);
+        foreach(var r in Rules) if (r.Addresses.Contains(domain)) return (r.Mode,r.Name+" · IP");
+        if (!string.IsNullOrWhiteSpace(process))
+        {
+            var name = Rule.NormalizeApp(process);
+            foreach(var r in Rules) if (r.Apps.Contains(name,StringComparer.OrdinalIgnoreCase)) return (r.Mode,r.Name+" · "+name);
+        }
+        return (Default,"Все остальные подключения");
+    }
+
+    internal static bool IsLocal(IPAddress address)
+    {
+        if(address.IsIPv4MappedToIPv6) address=address.MapToIPv4();
+        if(IPAddress.IsLoopback(address)|| address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal || address.IsIPv6Multicast) return true;
+        var b=address.GetAddressBytes();
+        return b.Length==4 && (b[0] is 0 or 10 or 127 or >=224 || b[0]==172 && b[1] is >=16 and <=31
+            || b[0]==192 && b[1]==168 || b[0]==169 && b[1]==254);
+    }
+}
+
+public static class Vault
+{
+    static readonly byte[] Scope = Encoding.UTF8.GetBytes("Moonlithe:peer:v1");
+    public static string Seal(VpnConfig cfg)
+    {
+        cfg.Validate();
+        var data=JsonSerializer.SerializeToUtf8Bytes(cfg);
+        try {return Convert.ToBase64String(ProtectedData.Protect(data, Scope, DataProtectionScope.CurrentUser));}
+        finally {CryptographicOperations.ZeroMemory(data);}
+    }
+    public static VpnConfig Open(string encrypted)
+    {
+        var data=ProtectedData.Unprotect(Convert.FromBase64String(encrypted), Scope, DataProtectionScope.CurrentUser);
+        try
+        {
+            var config=JsonSerializer.Deserialize<VpnConfig>(data) ?? throw new InvalidDataException("Профиль сервера повреждён.");
+            config.Validate(); return config;
+        }
+        finally {CryptographicOperations.ZeroMemory(data);}
+    }
+    public static readonly string DefaultPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Moonlithe","settings.json");
+    public static Settings Read(string path)
+    {
+        if (!File.Exists(path)) return Settings.Factory();
+        if (new FileInfo(path).Length>2_000_000) throw new InvalidDataException("Слишком большой файл настроек.");
+        var s=JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? throw new InvalidDataException("Настройки повреждены.");
+        s.Rules=s.Profile(false).Rules;
+        return s;
+    }
+    public static void Save(Settings s,string path)
+    {
+        s.Profile(false);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            File.WriteAllText(tmp,JsonSerializer.Serialize(s,new JsonSerializerOptions{WriteIndented=true}),new UTF8Encoding(false));
+            File.Move(tmp,path,true);
+        }
+        finally {if (File.Exists(tmp)) File.Delete(tmp);}
+    }
+}
