@@ -70,7 +70,7 @@ try {
     }
     dotnet publish src/Moonlithe.csproj -c Release --self-contained false -o Release/Moonlithe
     if ($LASTEXITCODE) { throw 'Publish failed' }
-    $zip = 'Release/Moonlithe-0.2.0-win-x64.zip'
+    $zip = 'Release/Moonlithe-0.2.1-win-x64.zip'
     # Package an explicit file list so a local config or .conf can never be distributed.
     $files = @('Moonlithe.exe','Moonlithe.dll','Moonlithe.deps.json','Moonlithe.runtimeconfig.json','README.md',
         'engine/sing-box.exe','engine/ciadpi.exe','engine/ByeDPI.LICENSE','engine/sing-box.LICENSE','engine/GPL-3.0.txt','engine/SOURCES.md',

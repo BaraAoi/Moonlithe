@@ -35,7 +35,7 @@
             <Border BorderThickness="0,1,0,0" Margin="7,12,7,0" Padding="6,17,0,2" BorderBrush="{StaticResource Rim}">
               <StackPanel>
                 <StackPanel Orientation="Horizontal"><Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="#8D95AC" Margin="0,2,8,0"/><TextBlock x:Name="MiniStatus" FontSize="12.5" FontWeight="SemiBold" Text="Выключено"/></StackPanel>
-                <TextBlock Text="Moonlithe  0.2.0" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
+                <TextBlock Text="Moonlithe  0.2.1" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
               </StackPanel>
             </Border>
         </StackPanel>
@@ -173,7 +173,7 @@
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
             <StackPanel>
                <TextBlock Style="{StaticResource H2}" Text="Локальный обход" Margin="0,0,0,9"/>
-               <TextBlock Style="{StaticResource Note}" Text="По умолчанию для доменов работает zapret ALT7. Правило Discord включает голосовой UDP по протоколам Discord и STUN. Для других программ, IP и общего режима Анти-DPI используется ByeDPI через TUN." Margin="0,0,0,14"/>
+               <TextBlock Style="{StaticResource Note}" Text="По умолчанию для доменов работает zapret ALT7. Правило Discord включает обработку голосового UDP при установке соединения. Для других программ, IP и общего режима Анти-DPI используется ByeDPI через TUN." Margin="0,0,0,14"/>
                <CheckBox x:Name="AltOption" Content="Использовать только ByeDPI для Анти-DPI" Click="OptionsClick"/>
                <TextBlock Style="{StaticResource Note}" Text="Запасной вариант для TCP 80 и 443. Отключает ALT7, включая обработку голоса Discord." Margin="0,5,0,0"/>
             </StackPanel>

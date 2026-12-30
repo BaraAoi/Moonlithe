@@ -84,8 +84,9 @@ internal sealed record EnginePlan(Profile Tun, string[] NativeArgs)
             "--lua-desync=wssize:wsize=1:scale=1",tls,"--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero");
         Add("DomainQUIC","--filter-udp=443",selected,"--payload=quic_initial",
             "--lua-desync=fake:blob=quic_google:repeats=6","--lua-desync=quic_upgrade");
-        if(voice)args.AddRange(["--name=DiscordVoice","--filter-udp="+voicePorts,"--filter-l7=discord,stun",
-            "--ipset-exclude=..\\lists\\ipset-exclude.txt","--payload=discord_ip_discovery,stun",
+        // Generic STUN can use these ports too. Only touch Discord IP discovery.
+        if(voice)args.AddRange(["--name=DiscordVoice","--filter-udp="+voicePorts,"--filter-l7=discord",
+            "--ipset-exclude=..\\lists\\ipset-exclude.txt","--payload=discord_ip_discovery",
             "--lua-desync=fake:blob=ACTIVE_DISCORD:repeats=6","--new"]);
         Add("DiscordMedia","--filter-tcp="+mediaPorts,media,tls,split);
         Add("Youtube","--filter-tcp=443",youtube,tls,split+":ip_id=zero");
