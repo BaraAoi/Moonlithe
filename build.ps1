@@ -70,10 +70,12 @@ try {
             if ($LASTEXITCODE) {throw 'Network tests failed'}
         }
     }
-    $dist = 'Release/Moonlithe-0.5.2'
+    $version = ([xml](Get-Content -Raw src/Moonlithe.csproj)).Project.PropertyGroup.Version
+    $edition = "Moonlithe-Ice-$version"
+    $dist = "Release/$edition"
     dotnet publish src/Moonlithe.csproj -c Release --self-contained false -o $dist
     if ($LASTEXITCODE) { throw 'Publish failed' }
-    $zip = 'Release/Moonlithe-0.5.2-win-x64.zip'
+    $zip = "Release/$edition-win-x64.zip"
     # Package an explicit file list so a local config or .conf can never be distributed.
     $files = @('Moonlithe.exe','Moonlithe.dll','Moonlithe.deps.json','Moonlithe.runtimeconfig.json','README.md',
         'Microsoft.Web.WebView2.Core.dll','runtimes/win-x64/native/WebView2Loader.dll','engine/WebView2.LICENSE','engine/WebView2.NOTICE',
@@ -83,7 +85,7 @@ try {
     try {
         foreach ($file in $files) {
             $source = Join-Path $PWD "$dist/$file"
-            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$source,"Moonlithe/$file",[IO.Compression.CompressionLevel]::Optimal) | Out-Null
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$source,"$edition/$file",[IO.Compression.CompressionLevel]::Optimal) | Out-Null
         }
     } finally { $archive.Dispose() }
     Move-Item -LiteralPath "$zip.tmp" -Destination $zip -Force

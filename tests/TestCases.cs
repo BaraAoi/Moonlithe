@@ -65,6 +65,17 @@ internal static partial class Tests
             Check(!File.ReadAllText(path).Contains(secret),"no plaintext keys");
             var read=Vault.Read(path);Check(read.Profile().Vpn!.PublicKey==server.PublicKey,"settings roundtrip");
             read.Default=Route.Dpi;Vault.Save(read,path);Check(Vault.Read(path).Default==Route.Dpi,"replace atomically");
+            string beta=path+".beta";
+            try
+            {
+                read.StartHidden=true;Vault.Save(read,path);
+                var before=File.ReadAllBytes(path);
+                var alternate=Vault.ReadBeta(beta,path);
+                Check(!alternate.StartHidden && alternate.Default==Route.Dpi && alternate.Server==read.Server,"beta copies rules without adopting stable startup");
+                alternate.Default=Route.Direct;Vault.Save(alternate,beta);
+                Check(Vault.ReadBeta(beta,path).Default==Route.Direct && File.ReadAllBytes(path).SequenceEqual(before),"beta edits leave stable settings intact");
+            }
+            finally{File.Delete(beta);}
         }finally{if(File.Exists(path))File.Delete(path);}
     }
 }

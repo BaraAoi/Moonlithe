@@ -44,7 +44,7 @@ public partial class MainWindow : Window
             menu.Items.Add(trayToggle);
             menu.Items.Add("Выйти",null,(_,_)=>Dispatcher.InvokeAsync(ExitApp));
             using var stream=Application.GetResourceStream(new Uri("/Moonlithe;component/Moonlithe.ico",UriKind.Relative)).Stream;
-            tray=new Forms.NotifyIcon{Text="Moonlithe",Icon=new System.Drawing.Icon(stream),ContextMenuStrip=menu,Visible=true};
+            tray=new Forms.NotifyIcon{Text=Edition.Title,Icon=new System.Drawing.Icon(stream),ContextMenuStrip=menu,Visible=true};
             tray.DoubleClick+=(_,_)=>Dispatcher.InvokeAsync(Reveal);
             external=Zapret.IsRunning();
             watch.Tick+=async (_,_)=>{
@@ -111,7 +111,7 @@ public partial class MainWindow : Window
         HeroTitle.Text=busy?"Применяем настройки…":on?"Правила включены":"Правила выключены";
         StatusDot.Fill=busy?Brush("Warn"):on?Brush("Mint"):Brush("Muted");
         MiniStatus.Text=busy?"Подожди…":on?"Включено":"Выключено";
-        if(tray!=null)tray.Text="Moonlithe  ·  "+MiniStatus.Text;
+        if(tray!=null)tray.Text=Edition.Title+"  ·  "+MiniStatus.Text;
         if(trayToggle!=null) trayToggle.Text=on?"Выключить правила":"Включить правила";
         ConnectText.Text=busy?"Подожди…":on?"Выключить":"Включить";
         // The main colour invites to switch on. Switching off is a quiet button.
@@ -381,8 +381,13 @@ public partial class MainWindow : Window
             try
             {
                 using var key=Registry.CurrentUser.CreateSubKey(StartupKey,true);
-                if(StartupOption.IsChecked==true)key.SetValue("Moonlithe",$"\"{Environment.ProcessPath}\" --tray");
-                else key.DeleteValue("Moonlithe",false);
+                if(StartupOption.IsChecked==true)
+                {
+                    if(key.GetValue("Moonlithe")!=null)
+                        throw new InvalidOperationException("Сначала отключи автозапуск в основной версии Moonlithe.");
+                    key.SetValue(Edition.Name,$"\"{Environment.ProcessPath}\" --tray");
+                }
+                else key.DeleteValue(Edition.Name,false);
             }catch(Exception ex){StartupOption.IsChecked=settings.StartHidden;Error(ex.Message);return;}
         }
         settings.CloseToTray=TrayOption.IsChecked==true;
@@ -398,7 +403,8 @@ public partial class MainWindow : Window
         if(dlg.ShowDialog(this)!=true)return;
         try
         {
-            if(dlg.FileName.Equals(Vault.DefaultPath,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Выбери другую папку.");
+            if(dlg.FileName.Equals(Vault.DefaultPath,StringComparison.OrdinalIgnoreCase) ||
+                dlg.FileName.Equals(Vault.StablePath,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Выбери другую папку.");
             File.WriteAllText(dlg.FileName,JsonSerializer.Serialize(new{settings.Default,settings.Rules},new JsonSerializerOptions{WriteIndented=true}));
             SetNotice("Правила экспортированы без ключей и данных сервера.");
         }catch(Exception ex){Error(ex.Message);}

@@ -255,7 +255,18 @@ public static class Vault
         }
         finally {CryptographicOperations.ZeroMemory(data);}
     }
-    public static readonly string DefaultPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Moonlithe","settings.json");
+    internal static readonly string StablePath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Moonlithe","settings.json");
+    public static readonly string DefaultPath=Path.Combine(Path.GetDirectoryName(StablePath)!,"settings-ice-beta.json");
+    // Keep the encrypted subscription in the same directory. Beta-only strategies
+    // must never be written back to the stable profile.
+    internal static Settings ReadBeta(string beta,string stable)
+    {
+        if(File.Exists(beta))return Read(beta);
+        var initial=Read(stable);
+        initial.StartHidden=false;
+        Save(initial,beta);
+        return initial;
+    }
     public static Settings Read(string path)
     {
         if (!File.Exists(path)) return Settings.Factory();

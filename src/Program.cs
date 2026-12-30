@@ -3,6 +3,13 @@ using System.Windows.Threading;
 
 namespace Moonlithe;
 
+public static class Edition
+{
+    public const string Name="Moonlithe Ice Beta";
+    public static string Version {get;}=FileVersionInfo.GetVersionInfo(typeof(Edition).Assembly.Location).ProductVersion!;
+    public static string Title=>Name+" "+Version;
+}
+
 internal static class Program
 {
     static int ShowSubscriptions()
@@ -61,10 +68,10 @@ internal static class Program
         using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Moonlithe.Show");
         if(!first)
         {
-            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.HasYouTubeCheck",out var _))
+            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.IceBeta",out var _))
             {
-                MessageBox.Show("Запущена предыдущая версия Moonlithe. Для перехода на 0.5.2 выбери «Выйти» в меню значка старой версии в трее и снова запусти этот файл. При выходе старые правила отключатся.",
-                    "Moonlithe 0.5.2",MessageBoxButton.OK,MessageBoxImage.Information);
+                MessageBox.Show("Уже работает другая версия Moonlithe. Подключение сохранено.\n\nДля перехода на Ice Beta выбери «Выйти» в меню значка Moonlithe в трее и снова запусти этот файл. При выходе VPN отключится.",
+                    Edition.Title,MessageBoxButton.OK,MessageBoxImage.Information);
                 return 0;
             }
             show.Set();return 0;
@@ -73,14 +80,14 @@ internal static class Program
         using var strategies=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasStrategySelection");
         using var rtc=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasRtcProbe");
         using var modules=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasModules");
-        using var youtube=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasYouTubeCheck");
+        using var ice=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.IceBeta");
         try
         {
             var app=new App();app.InitializeComponent();
             // The zapret release comes first: the names of its strategies are checked in the settings.
             var engines=new EngineStore();
             string? damaged=engines.UseInstalledZapret();
-            var settings=Vault.Read(Vault.DefaultPath);
+            var settings=Vault.ReadBeta(Vault.DefaultPath,Vault.StablePath);
             var main=new MainWindow(settings,store:engines);
             if(damaged!=null)main.SetNotice(damaged);
             app.MainWindow=main;
