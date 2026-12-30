@@ -64,6 +64,9 @@ public sealed class VlessNode
     public string PublicKey {get;set;}="";
     public string ShortId {get;set;}="";
     public string Fingerprint {get;set;}="";
+    // Older saved profiles have no service field and always use raw TCP.
+    public string? GrpcService {get;set;}
+    [JsonIgnore] public string Transport=>GrpcService==null?"TCP":"gRPC";
     [JsonIgnore] public string Security => PublicKey.Length>0?"REALITY":"TLS";
     [JsonIgnore] public string Caption
     {
@@ -73,7 +76,18 @@ public sealed class VlessNode
             return value.Length==0?Name:value;
         }
     }
-    [JsonIgnore] internal string Identity => $"{Host}:{Port}|{Sni}|{Name}";
+    [JsonIgnore] internal string Identity => $"{Host}:{Port}|{Sni}|{Name}|{Transport}|{GrpcService}";
+    // Some subscriptions append a changing traffic counter to the server's display name.
+    // Never use the country alone to migrate a manual choice.
+    [JsonIgnore] internal string SelectionKey
+    {
+        get
+        {
+            string label=Regex.Replace(Name,@"\s+\d+(?:[.,]\d+)?\s*(?:[KMGT]i?B|[КМГТ]Б)?\s*/\s*\d+(?:[.,]\d+)?\s*(?:[KMGT]i?B|[КМГТ]Б)$",
+                "",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+            return $"{Host}:{Port}|{Sni}|{label}|{Transport}|{GrpcService}|{Security}";
+        }
+    }
 
     internal static string Display(string? raw,string fallback)
     {
@@ -90,6 +104,10 @@ public sealed class VlessNode
             || Flow is not ("" or "xtls-rprx-vision"))throw new InvalidDataException("Неверные параметры VLESS.");
         Host=PublicTarget.Host(Host);
         Sni=PublicTarget.Host(Sni);
+        if(GrpcService is string service && (service.Length is <1 or >256 ||
+            !Regex.IsMatch(service,@"\A[a-zA-Z0-9._/-]+\z") || service.Contains("..") ||
+            PublicKey!="" || Flow!=""))
+            throw new InvalidDataException("Для gRPC нужен TLS, корректное имя службы и пустой flow.");
         if(Fingerprint is not ("" or "chrome" or "firefox" or "edge" or "android" or "safari" or "ios" or "random" or "randomized" or "360" or "qq"))
             throw new InvalidDataException("Неподдерживаемый тип TLS.");
         if(PublicKey.Length==0)
@@ -109,8 +127,17 @@ public sealed class VlessNode
         Dictionary<string,object> tls=new() {["enabled"]=true,["server_name"]=Sni};
         if(Fingerprint!="")tls["utls"]=new {enabled=true,fingerprint=Fingerprint};
         if(PublicKey!="")tls["reality"]=new {enabled=true,public_key=PublicKey,short_id=ShortId};
-        return new {type="vless",tag,server=Host,server_port=Port,uuid=Uuid,flow=Flow,packet_encoding="xudp",tls,
-            domain_resolver="plain-doh"};
+        Dictionary<string,object> outbound=new()
+        {
+            ["type"]="vless",["tag"]=tag,["server"]=Host,["server_port"]=Port,["uuid"]=Uuid,
+            ["flow"]=Flow,["packet_encoding"]="xudp",["tls"]=tls,["domain_resolver"]="plain-doh"
+        };
+        if(GrpcService!=null)
+        {
+            tls["alpn"]=new[]{"h2"};
+            outbound["transport"]=new {type="grpc",service_name=GrpcService};
+        }
+        return outbound;
     }
 
     internal async Task<int?> Latency(CancellationToken cancel)

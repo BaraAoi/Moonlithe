@@ -12,7 +12,7 @@ internal static class SubscriptionParser
     internal const string ProtectedLink="Это специальная ссылка Happ. Нужна обычная HTTPS-ссылка от провайдера или открытый профиль VLESS.";
     internal const string Limit="Провайдер сообщил, что лимит устройств исчерпан. Действующая подписка сохранена.";
     internal const string Device="Провайдер требует идентификатор устройства (HWID). Без него список не выдан.";
-    internal const string Unavailable="Нет совместимых серверов. Нужен VLESS по TCP с REALITY или TLS, список Base64 или JSON Xray.";
+    internal const string Unavailable="Нет совместимых серверов. Нужен VLESS по TCP с REALITY или TLS либо gRPC с TLS.";
     static readonly UTF8Encoding Strict=new(false,true);
     static string Decode(string text)
     {
@@ -160,14 +160,14 @@ internal static class SubscriptionParser
     }
 
     static VlessNode Make(int index,string name,string host,int port,string id,string flow,
-        string security,string sni,string key,string sid,string fp)
+        string security,string sni,string key,string sid,string fp,string? grpcService=null)
     {
         if(key.EndsWith('='))key=key[..^1];
         if(security is not ("tls" or "reality") || (security=="reality")!=(key!=""))throw new InvalidDataException();
         if(security=="reality" && sni=="")throw new InvalidDataException();
         if(fp=="" && security=="reality")fp="chrome";
         return new VlessNode{Name=VlessNode.Display(name,"Сервер "+index),Host=host,Port=port,Uuid=id,
-            Flow=flow,PublicKey=key,Sni=sni==""?host:sni,ShortId=sid,Fingerprint=fp};
+            Flow=flow,PublicKey=key,Sni=sni==""?host:sni,ShortId=sid,Fingerprint=fp,GrpcService=grpcService};
     }
     static VlessNode FromUri(string line,int index)
     {
@@ -180,11 +180,14 @@ internal static class SubscriptionParser
             if(pair.Length!=2||!query.TryAdd(Uri.UnescapeDataString(pair[0]),Uri.UnescapeDataString(pair[1])))throw new InvalidDataException();
         }
         string Get(string k)=>query.GetValueOrDefault(k)??"";
-        if(Get("type") is not ("" or "tcp" or "raw") || Get("encryption") is not ("" or "none")
+        if(Get("type") is not ("" or "tcp" or "raw" or "grpc") || Get("encryption") is not ("" or "none")
             || Get("headerType") is not ("" or "none") || Get("allowInsecure") is not ("" or "0" or "false")
             || Get("insecure") is not ("" or "0" or "false") || Get("pqv")!="" || Get("ech")!="")throw new InvalidDataException();
+        bool grpc=Get("type")=="grpc";
+        if(grpc && (Get("mode") is not ("" or "gun") || Get("authority")!="" || Get("alpn") is not ("" or "h2")))
+            throw new InvalidDataException();
         return Make(index,Uri.UnescapeDataString(uri.Fragment.TrimStart('#').Replace('+',' ')),uri.IdnHost,uri.Port,uri.UserInfo,
-            Get("flow"),Get("security"),Get("sni"),Get("pbk"),Get("sid"),Get("fp"));
+            Get("flow"),Get("security"),Get("sni"),Get("pbk"),Get("sid"),Get("fp"),grpc?Get("serviceName"):null);
     }
 
     static JsonElement Child(JsonElement item,string key) =>
@@ -208,13 +211,17 @@ internal static class SubscriptionParser
         if(Str(o,"type")=="vless")
         {
             var tls=Child(o,"tls");var real=Child(tls,"reality");
-            if(!Yes(tls,"enabled") || Yes(tls,"insecure") || Child(o,"transport").ValueKind==JsonValueKind.Object || Str(o,"detour")!="")
+            var transport=Child(o,"transport");
+            bool isGrpc=Str(transport,"type")=="grpc";
+            if(!Yes(tls,"enabled") || Yes(tls,"insecure") || (!isGrpc && transport.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+                || Str(o,"detour")!="" || Str(o,"encryption") is not ("" or "none"))
                 throw new InvalidDataException();
             return Make(index,name,Str(o,"server"),Port(o,"server_port"),Str(o,"uuid"),Str(o,"flow"),
-                Yes(real,"enabled")?"reality":"tls",Str(tls,"server_name"),Str(real,"public_key"),Str(real,"short_id"),Str(Child(tls,"utls"),"fingerprint"));
+                Yes(real,"enabled")?"reality":"tls",Str(tls,"server_name"),Str(real,"public_key"),Str(real,"short_id"),Str(Child(tls,"utls"),"fingerprint"),
+                isGrpc?Str(transport,"service_name"):null);
         }
         var stream=Child(o,"streamSettings");
-        if(Str(o,"protocol")!="vless" || Str(stream,"network") is not ("" or "tcp" or "raw")
+        if(Str(o,"protocol")!="vless" || Str(stream,"network") is not ("" or "tcp" or "raw" or "grpc")
             || Child(o,"proxySettings").ValueKind==JsonValueKind.Object || Str(Child(stream,"sockopt"),"dialerProxy")!=""
             || Str(Child(Child(stream,"tcpSettings"),"header"),"type") is not ("" or "none"))
             throw new InvalidDataException();
@@ -228,7 +235,10 @@ internal static class SubscriptionParser
             throw new InvalidDataException();
         var key=Str(options,"publicKey");
         if(key=="" && security=="reality")key=Str(options,"password");
+        bool grpc=Str(stream,"network")=="grpc";
+        var g=Child(stream,"grpcSettings");
+        if(grpc && (Yes(g,"multiMode") || Str(g,"authority")!=""))throw new InvalidDataException();
         return Make(index,name,Str(target,"address"),Port(target,"port"),Str(user,"id"),Str(user,"flow"),
-            security,Str(options,"serverName"),key,Str(options,"shortId"),Str(options,"fingerprint"));
+            security,Str(options,"serverName"),key,Str(options,"shortId"),Str(options,"fingerprint"),grpc?Str(g,"serviceName"):null);
     }
 }

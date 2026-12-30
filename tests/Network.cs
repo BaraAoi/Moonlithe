@@ -53,7 +53,8 @@ internal static partial class Tests
             var response=new byte[12];
             await stream.ReadExactlyAsync(response,token);
             return Encoding.ASCII.GetString(response)=="HTTP/1.1 200";
-        }catch(Exception e) when (e is IOException or SocketException or OperationCanceledException){Console.WriteLine("Fixture: "+e.GetType().Name);return false;}
+        }catch(Exception e) when (e is IOException or SocketException or OperationCanceledException){
+            Console.WriteLine("Fixture: "+(e is SocketException se?se.SocketErrorCode.ToString():e.GetType().Name));return false;}
     }
     private static partial async Task Network()
     {

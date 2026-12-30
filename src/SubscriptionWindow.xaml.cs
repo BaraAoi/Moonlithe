@@ -1,6 +1,4 @@
 using Microsoft.Win32;
-using System.Net;
-using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
@@ -61,7 +59,7 @@ public partial class SubscriptionWindow : Window
         bool pending=HasPending;
         Guard.Text=!preview && TunnelGuard.HappActive()?"Happ подключён  ·  без переключения":"Без изменения маршрутов";
         TitleText.Text=s?.Title??"Добавить подписку";
-        Usage.Text=s?.Usage??"VLESS по TCP с REALITY или TLS. Принимаются ссылки, списки Base64 и файлы JSON.";
+        Usage.Text=s?.Usage??"VLESS по TCP с REALITY или TLS, а также gRPC с TLS. Принимаются ссылки, списки Base64 и файлы JSON.";
         Usage.Foreground=Color(s?.Expired==true?"Warn":"Muted");
         Metadata.Visibility=Controls.Visibility=Toolbar.Visibility=Test.Visibility=ShowIf(s!=null);
         Remove.Visibility=ShowIf(s!=null||unreadable);
@@ -79,7 +77,8 @@ public partial class SubscriptionWindow : Window
         Selection.Text=pending && s==null?"Ссылка сохранена":s==null?"Профиль не добавлен":"VPN   ·   "+(s.Active?s.Choice:"подписка выключена");
         if(s==null){Rows.Children.Clear();return;}
         string state=s.DeviceLimit?"Лимит устройств включён":s.Source!=null?"Лимит устройств неизвестен":"Из файла или ключа";
-        Metadata.Text=$"Серверов — {s.Nodes.Count}   ·   {s.Updated.ToLocalTime():dd.MM HH:mm}   ·   {state}"+
+        int grpc=s.Nodes.Count(n=>n.GrpcService!=null);
+        Metadata.Text=$"TCP {s.Nodes.Count-grpc}  ·  gRPC {grpc}  ·  {s.Updated.ToLocalTime():dd.MM HH:mm}  ·  {state}"+
             (s.SendDeviceId?"   ·   HWID передаётся":s.Source!=null?"   ·   Без HWID":"");
         Use.IsChecked=s.Active;
         AutoUpdate.IsChecked=s.Refresh;
@@ -101,7 +100,7 @@ public partial class SubscriptionWindow : Window
             int index=i;
             var node=s.Nodes[i];
             var (badge,label)=ServerBadge.Create(node.Name,i);
-            if(!node.Name.Contains(q,StringComparison.OrdinalIgnoreCase))continue;
+            if(!(node.Name+" "+node.Transport+" "+node.Security).Contains(q,StringComparison.OrdinalIgnoreCase))continue;
             bool selected=!s.Automatic && s.Index==i;
             var line=new DockPanel{Height=48};
             var button=new Button{Content=selected?"✓  Выбран":"Выбрать",MinWidth=100,VerticalAlignment=VerticalAlignment.Center,
@@ -111,7 +110,7 @@ public partial class SubscriptionWindow : Window
             string latency=times==null?"":times[i] is int ms?$"{ms} мс":"нет ответа";
             var delay=new TextBlock{Text=latency,Width=90,FontSize=12,Foreground=Color(times?[i]!=null?"Mint":"Muted")};
             DockPanel.SetDock(delay,Dock.Right);line.Children.Add(delay);
-            var protocol=new TextBlock{Text="TCP  ·  "+node.Security,Foreground=Color("Muted"),FontSize=12,Width=126};
+            var protocol=new TextBlock{Text=node.Transport+"  ·  "+node.Security,Foreground=Color("Muted"),FontSize=12,Width=126};
             DockPanel.SetDock(protocol,Dock.Right);line.Children.Add(protocol);
             badge.Margin=new Thickness(6,0,14,0);
             line.Children.Add(badge);
@@ -160,14 +159,17 @@ public partial class SubscriptionWindow : Window
     async Task Add(string raw,CancellationToken cancel,bool fromPending=false)
     {
         var text=SubscriptionParser.Clean(raw);
-        if((current!=null||unreadable) && !Confirm("Заменить подписку после успешной проверки? Профиль WireGuard останется на диске."))return;
+        if((current!=null||unreadable) && !Confirm("Заменить подписку после успешной проверки? Профиль WireGuard останется на диске."))
+        {Message("Замена отменена.");return;}
         Subscription next;
         if(SubscriptionParser.IsLink(text))
         {
             var uri=SubscriptionParser.Link(text);
             bool send=SendId.IsChecked==true;
-            if(send && !Confirm("Передавать новый идентификатор Moonlithe на "+uri.IdnHost+" при импорте и обновлениях? Это может занять дополнительное место в тарифе. Данные Happ не используются."))return;
-            if(!fromPending && HasPending && !Confirm("После успешного импорта убрать ранее сохранённую ссылку?"))return;
+            if(send && !Confirm("Передавать новый идентификатор Moonlithe на "+uri.IdnHost+" при импорте и обновлениях? Это может занять дополнительное место в тарифе. Данные Happ не используются."))
+            {Message("Импорт отменён. HWID не передавался.");return;}
+            if(!fromPending && HasPending && !Confirm("После успешного импорта убрать ранее сохранённую ссылку?"))
+            {Message("Импорт отменён. Сохранённая ссылка не менялась.");return;}
             next=await SubscriptionClient.Fetch(text,send,cancel);
         }
         else next=await Task.Run(()=>SubscriptionParser.Parse(text),cancel);
@@ -181,18 +183,20 @@ public partial class SubscriptionWindow : Window
             (next.Skipped>0?$" Пропущено записей — {next.Skipped}.":"")+" Подключение можно проверить отдельно.");
         if(fromPending || next.Source!=null)File.Delete(store.Pending);
         SendId.IsChecked=false;
+        Input.Clear();
     }
 
     async void PendingClick(object sender,RoutedEventArgs e)
     {
+        using var entry=Input.SecurePassword;
+        if(entry.Length!=0){ImportClick(sender,e);return;}
         await Work("Запрашиваю список по сохранённой ссылке…",ct=>Add(store.PendingUrl(),ct,true));
-        PendingCheck.Content="Проверить снова";
+        PendingCheck.Content="Повторить для сохранённой";
     }
 
     async void ImportClick(object sender,RoutedEventArgs e)
     {
         string raw=Input.Password;
-        Input.Clear();
         await Work("Проверяю подписку…",ct=>Add(raw,ct));
     }
 
@@ -204,7 +208,8 @@ public partial class SubscriptionWindow : Window
             if(new FileInfo(dlg.FileName).Length>SubscriptionParser.MaxBytes)
                 throw new InvalidDataException("Предел размера файла — 2 МБ.");
             var text=await File.ReadAllTextAsync(dlg.FileName,new UTF8Encoding(false,true),ct);
-            if(SubscriptionParser.IsLink(SubscriptionParser.Clean(text)) && !Confirm("Файл содержит ссылку. Запросить подписку у "+SubscriptionParser.Link(text.Trim()).IdnHost+"?"))return;
+            if(SubscriptionParser.IsLink(SubscriptionParser.Clean(text)) && !Confirm("Файл содержит ссылку. Запросить подписку у "+SubscriptionParser.Link(text.Trim()).IdnHost+"?"))
+            {Message("Импорт отменён.");return;}
             await Add(text,ct);
         });
     }
@@ -216,7 +221,7 @@ public partial class SubscriptionWindow : Window
             var next=await SubscriptionClient.Update(s,ct);
             ct.ThrowIfCancellationRequested();
             times=null;
-            Save(next,"Подписка обновлена. Выбор сохранён.");
+            Save(next,$"Серверов — {next.Nodes.Count}. Пропущено записей — {next.Skipped}. Выбор сохранён.");
         });
     }
 
@@ -235,19 +240,11 @@ public partial class SubscriptionWindow : Window
         if(current is not {} s)return;
         await Work("Проверяю HTTPS через VLESS без изменения системных маршрутов…",async ct=>{
             var node=await s.Choose(ct);
-            int port=Engines.FreePort();
-            string config=Routing.Build(new Profile{Default=Route.Vpn,Vless=node},0,port);
-            try
-            {
-                using var core=await Engines.StartCore(config);
-                using var client=new HttpClient(new SocketsHttpHandler{Proxy=new WebProxy($"socks5://127.0.0.1:{port}"),
-                    UseProxy=true,AllowAutoRedirect=false,UseCookies=false}){Timeout=TimeSpan.FromSeconds(15)};
-                using var response=await client.GetAsync("https://www.gstatic.com/generate_204",HttpCompletionOption.ResponseHeadersRead,ct);
-                if(response.StatusCode!=HttpStatusCode.NoContent)throw new HttpRequestException();
-                Message(node.Name+"   ·   HTTPS через VLESS работает. Системные маршруты не менялись.");
-            }
-            catch(Exception) when(!ct.IsCancellationRequested)
-            {Message("Не удалось получить контрольный ответ через VLESS. Проверь доступность сервера, профиль и срок подписки.",true);}
+            var result=await VlessCheck.Run(node,ct);
+            ct.ThrowIfCancellationRequested();
+            var context=TunnelGuard.HappActive()?" Тест проходил через действующий Happ.":"";
+            Message(node.Caption+"   ·   "+result.Detail+context,!result.Success);
+            if(result.Success)Result.Foreground=Color("Mint");
         });
     }
 
@@ -281,6 +278,9 @@ public partial class SubscriptionWindow : Window
     {
         using var value=Input.SecurePassword;
         if(InputHint!=null)InputHint.Visibility=ShowIf(value.Length==0);
+        PendingCheck.IsEnabled=value.Length==0;
+        PendingRow.Opacity=value.Length==0?1:0.6;
+        ImportButton.Content=value.Length==0?"Добавить":"Добавить введённую";
     }
     void Search(object sender,TextChangedEventArgs e){if(Rows!=null){DrawRows();ListScroll.ScrollToTop();}}
     void Minimize(object sender,RoutedEventArgs e)=>WindowState=WindowState.Minimized;

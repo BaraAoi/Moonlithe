@@ -19,10 +19,11 @@ internal static partial class Tests
     static string SampleUri(string name="Швеция",string host="one.example.org",string? key=null)
         =>$"vless://{Guid.NewGuid():D}@{host}:443?encryption=none&flow=xtls-rprx-vision&security=reality&type=tcp&fp=chrome&sni=test.example.org&pbk={key??PublicFixture()}&sid=1234#{Uri.EscapeDataString(name)}";
     static string Tls(string name="Франция")=>$"vless://{Guid.NewGuid():D}@two.example.org:443?security=tls&sni=test.example.org#{Uri.EscapeDataString(name)}";
+    static string Grpc()=>Tls("Финляндия").Replace("security=tls","security=tls&type=grpc&fp=firefox&encryption=none&mode=gun&serviceName=TestService&alpn=h2");
     static Subscription Demo()
     {
         var lines=string.Join('\n',SampleUri("🇸🇪 Швеция"),SampleUri("Германия 1"),SampleUri("Германия 2"),
-            Tls(),SampleUri("Нидерланды"),SampleUri("Польша"),SampleUri("Финляндия"),SampleUri("Болгария"));
+            Tls(),SampleUri("Нидерланды"),SampleUri("Польша"),Grpc(),SampleUri("Болгария"));
         return SubscriptionParser.Parse(lines,new(){["profile-title"]="Тестовая подписка",
             ["subscription-userinfo"]="download=9663676416; upload=2147483648; total=107374182400; expire=1924992000"})
             with {Active=true,Refresh=true,Source="https://test.example.org/subscriptions/example",Updated=DateTimeOffset.Parse("2026-03-15T12:00:00Z")};
@@ -54,6 +55,26 @@ internal static partial class Tests
         Check(SubscriptionParser.Parse(flat).Selected.Uuid==node.Uuid,"new flat Xray VLESS");
         Check(SubscriptionParser.Parse(clean).Selected.PublicKey==node.PublicKey,"sing-box outbound import");
         Throws(()=>SubscriptionParser.Parse(v.Replace("type=tcp","type=ws")),"no silent transport change");
+        var g=Grpc();
+        var grpc=SubscriptionParser.Parse(g).Selected;
+        var wire=JsonSerializer.Serialize(grpc.Outbound());
+        Check(grpc.GrpcService=="TestService" && wire.Contains("\"alpn\":[\"h2\"]") &&
+            wire.Contains("\"service_name\":\"TestService\""),"gRPC TLS service and ALPN");
+        Check(SubscriptionParser.Parse(wire).Selected.GrpcService=="TestService","sing-box gRPC import");
+        var xGrpc=JsonSerializer.Serialize(new{protocol="vless",settings=new{address=node.Host,port=443,id=node.Uuid},
+            streamSettings=new{network="grpc",security="tls",tlsSettings=new{serverName=node.Sni},grpcSettings=new{serviceName="TestService",multiMode=false}}});
+        Check(SubscriptionParser.Parse(xGrpc).Selected.GrpcService=="TestService","Xray gRPC import");
+        Throws(()=>SubscriptionParser.Parse(g.Replace("mode=gun","mode=multi")),"reject incompatible gRPC multi mode");
+        Throws(()=>SubscriptionParser.Parse(g.Replace("TestService","service%0acmd")),"reject unsafe gRPC name");
+        Throws(()=>SubscriptionParser.Parse(g.Replace("alpn=h2","alpn=http%2F1.1")),"reject incompatible gRPC ALPN");
+        Throws(()=>SubscriptionParser.Parse(g.Replace("encryption=none","encryption=unsupported")),"do not downgrade encryption");
+        Throws(()=>SubscriptionParser.Parse(g.Replace("mode=gun","mode=gun&flow=xtls-rprx-vision")),"reject Vision over gRPC");
+        Check(SubscriptionParser.Parse(v+"\n"+g).PreserveSelection(parsed).Selected.Identity==node.Identity,"TCP profile survives addition of gRPC");
+        var oldLabel=SubscriptionParser.Parse(Tls("Test 1.1/20 TB"));
+        var changedLabel=SubscriptionParser.Parse(Tls("Test 1.2/20 TB"));
+        Check(changedLabel.PreserveSelection(oldLabel).Selected.Name=="Test 1.2/20 TB","traffic counter can change on update");
+        Throws(()=>SubscriptionParser.Parse(Tls("Other 1.2/20 TB")).PreserveSelection(oldLabel),"do not switch regions when counters change");
+        Throws(()=>SubscriptionParser.Parse(Tls("Test 1.2/20 TB")+"\n"+Tls("Test 1.3/20 TB")).PreserveSelection(oldLabel),"reject ambiguous traffic labels");
         Throws(()=>SubscriptionParser.Parse(v.Replace("security=reality","security=none")),"no unencrypted profile");
         Throws(()=>SubscriptionParser.Parse(v.Replace(node.PublicKey,"=" ).Replace("sid=1234","sid=")),"no REALITY to TLS downgrade on invalid key");
         Throws(()=>SubscriptionParser.Parse(tls.Replace("security=tls","security=tls&allowInsecure=true")),"TLS verification required");
@@ -119,10 +140,35 @@ internal static partial class Tests
             return Task.FromResult(response);
         }
     }
+    sealed class SiteResponses(bool secondWorks):HttpMessageHandler
+    {
+        internal int Calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel)
+        {
+            Calls++;
+            if(request.RequestUri!.Host=="www.gstatic.com")throw new HttpRequestException("private",new IOException("Unexpected EOF"));
+            if(request.RequestUri.Host!="example.com")throw new Exception("unknown test site");
+            return Task.FromResult(new HttpResponseMessage(secondWorks?HttpStatusCode.OK:HttpStatusCode.Forbidden));
+        }
+    }
+
     static async Task SubscriptionNetwork()
     {
+        var fallback=new SiteResponses(true);
+        using(var client=new HttpClient(fallback))
+        {
+            var passed=await VlessCheck.Through(client,default);
+            Check(passed.Success && fallback.Calls==2 && passed.Detail.Contains("Example"),"second HTTPS site handles primary failure");
+        }
+        using(var client=new HttpClient(new SiteResponses(false)))
+        {
+            var report=await VlessCheck.Through(client,default);
+            Check(!report.Success && report.Detail.Contains("закрыто") && report.Detail.Contains("403")
+                && !report.Detail.Contains("private"),"HTTPS failure distinguishes EOF from status without disclosing logs");
+        }
+        Check(VlessCheck.Describe(new TaskCanceledException()).Contains("ожидания"),"timeout is reported separately");
         const string url="https://example.org/subs/token-for-test";
-        var fake=new FakeSource(B64(SampleUri()+"\n"+Tls()));
+        var fake=new FakeSource(B64(SampleUri()+"\n"+Tls()+"\n"+Grpc()));
         var sub=await SubscriptionClient.Fetch(url,false,default,fake);
         Check(fake.PrivateRequest && sub.Refresh && !sub.SendDeviceId && sub.Source==url,"no device registration by default");
         foreach(var (status,header,expect) in new (int,string?,string)[]{
@@ -133,7 +179,7 @@ internal static partial class Tests
             catch(InvalidDataException e){Check(e.Message.Contains(expect)&&!e.Message.Contains("token-for-test"),"safe response "+(header??status.ToString()));}
         }
         await SubscriptionClient.CheckEngine(sub);
-        Check(true,"sing-box validates VLESS TLS and REALITY in one batch");
+        Check(true,"sing-box validates VLESS TLS, REALITY and gRPC in one batch");
         await Engines.Check(Routing.Build(new Profile{Default=Route.Vpn,Vless=sub.Selected},0));
         Check(true,"sing-box validates generated VLESS TUN without enabling it");
         await LocalVless();
@@ -167,10 +213,17 @@ internal static partial class Tests
             outbound["server"]="127.0.0.1";outbound["server_port"]=server;
             if(testTls)outbound["tls"]!["certificate"]=cert;
             using var client=await Engines.StartCore(config.ToJsonString());
-            Check(await Echo(input,"192.0.2.90",port,origin),"VLESS "+target.Security+" encrypted client/server roundtrip");
+            Check(await Echo(input,"192.0.2.90",port,origin),"VLESS "+target.Transport+" "+target.Security+" encrypted client/server roundtrip");
         }
         using var local=await Engines.StartCore(Server(serverPort,node,tls));
         await RoundTrip(serverPort,node,true);
+
+        int grpcPort=Engines.FreePort();
+        var grpc=SubscriptionParser.Parse(Grpc()).Selected;
+        var grpcConfig=JsonNode.Parse(Server(grpcPort,grpc,tls))!;
+        grpcConfig["inbounds"]![0]!["transport"]=new JsonObject{["type"]="grpc",["service_name"]="TestService"};
+        using(var grpcServer=await Engines.StartCore(grpcConfig.ToJsonString()))
+            await RoundTrip(grpcPort,grpc,true);
 
         // The same local TLS endpoint handles the REALITY server's handshake.
         using var locked=Engines.LockAndCheck(Engines.Core);

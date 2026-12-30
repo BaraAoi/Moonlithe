@@ -78,6 +78,8 @@ internal static partial class Tests
         root=(FrameworkElement)editor.Content;
         Snap("subscriptions",868,738);
         Check(editor.Rows.Children.Count==8,"subscription list rendered");
+        editor.Filter.Text="grpc";
+        Check(editor.Rows.Children.Count==1 && FindButton(editor.Rows,"Выбрать")!=null,"gRPC filter");
         editor.Filter.Text="германия";
         Check(editor.Rows.Children.Count==2,"country search");
         FindButton(editor.Rows,"Выбрать")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -89,6 +91,10 @@ internal static partial class Tests
         var empty=new SubscriptionWindow(null,null,true);
         root=(FrameworkElement)empty.Content;
         Snap("import",868,738);
+        empty.Input.Password="https://subscriptions.example.org/fake-sub";
+        Check(!empty.PendingCheck.IsEnabled,"pasted link disables retry of the previous address");
+        empty.Input.Clear();
+        Check(empty.PendingCheck.IsEnabled,"clearing field restores pending retry");
         empty.Close();editor.Close();w.Close();app.Shutdown();
     }
     static Button? FindButton(DependencyObject parent,string name)
