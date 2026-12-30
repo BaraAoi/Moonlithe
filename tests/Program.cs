@@ -74,9 +74,13 @@ internal static partial class Tests
         }
         Snap("compact",896,586);
         w.ShowPage(1);Snap("server");w.ShowPage(2);Snap("check");w.ShowPage(3);Snap("settings");
-        var editor=new SubscriptionWindow(null,Demo(),true);
+        var editor=new SubscriptionWindow(null,(Demo() with {Automatic=true}).WithPing(DemoPings()),true);
         root=(FrameworkElement)editor.Content;
-        Snap("subscriptions",868,738);
+        Snap("subscriptions",896,768);
+        Check(editor.PingSummary.Text.Contains("42 мс") && editor.Selection.Text.Contains("Польша") &&
+            FindButton(editor.Rows.Children[0],"✓  Авто")!=null,"fastest server highlighted at top");
+        editor.PingSort.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(FindButton(editor.Rows.Children[0],"✓  Авто")==null && editor.Selection.Text.Contains("42 мс"),"sorting does not change automatic selection");
         Check(editor.Rows.Children.Count==8,"subscription list rendered");
         editor.Filter.Text="grpc";
         Check(editor.Rows.Children.Count==1 && FindButton(editor.Rows,"Выбрать")!=null,"gRPC filter");
@@ -85,7 +89,8 @@ internal static partial class Tests
         FindButton(editor.Rows,"Выбрать")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(editor.Selection.Text.Contains("Германия 1"),"manual server selection");
         editor.Automatic.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(editor.Selection.Text.Contains("Автовыбор"),"automatic selection");
+        Check(editor.Selection.Text.Contains("Автовыбор") && editor.Selection.Text.Contains("Польша") &&
+            editor.Filter.Text=="","automatic selection includes fastest server outside filter");
         editor.Replace.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Snap("subscription-compact",746,588);
         var empty=new SubscriptionWindow(null,null,true);

@@ -31,6 +31,7 @@ internal static partial class Tests
 
     static void Subscriptions()
     {
+        PingPolicy();
         string v=SampleUri(),tls=Tls();
         var parsed=SubscriptionParser.Parse("\ufeff"+v+"\n"+tls);
         var node=parsed.Selected;
@@ -40,7 +41,7 @@ internal static partial class Tests
         var encoded=SubscriptionParser.Parse(B64(v+"\nss://none\n"+v).TrimEnd('='),headers);
         Check(encoded.Skipped==2 && encoded.Nodes.Count==1 && encoded.Title=="Подписка","base64 list, title, unsupported and duplicate entries");
         Check(encoded.DeviceLimit && encoded.Expired && encoded.Download==4 && encoded.Upload==3 && encoded.Total==512 && encoded.Interval==6,"provider metadata, HWID limit and expiry");
-        Throws(()=>encoded.Choose(default).GetAwaiter().GetResult(),"expired list cannot start");
+        Throws(()=>encoded.Choose(),"expired list cannot start");
         var endpoint=new{address=node.Host,port=443,users=new[]{new{id=node.Uuid,flow=node.Flow,encryption="none"}}};
         var streamSettings=new{network="tcp",security="reality",realitySettings=new{serverName=node.Sni,password=node.PublicKey,shortId="1234",fingerprint="chrome"}};
         object[] outbounds=[new{protocol="vless",settings=new{vnext=new[]{endpoint}},streamSettings},
@@ -154,6 +155,7 @@ internal static partial class Tests
 
     static async Task SubscriptionNetwork()
     {
+        await PingNetwork();
         var fallback=new SiteResponses(true);
         using(var client=new HttpClient(fallback))
         {

@@ -404,7 +404,13 @@ public partial class MainWindow : Window
             }
             notice=null;
             Busy(true);
-            if(stop)await session.Stop();else await session.Apply(plan);
+            if(stop)await session.Stop();
+            else
+            {
+                await session.Apply(plan);
+                if(plan.Vless!=null && subscription is {Automatic:true} s)
+                    notice=s.Choice;
+            }
             external=Zapret.IsRunning(session.NativePid);
             dirty=false;
         }

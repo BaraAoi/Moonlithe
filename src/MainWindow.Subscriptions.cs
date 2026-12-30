@@ -38,13 +38,13 @@ public partial class MainWindow
         SubscriptionTitle.Text=s==null?"Подписка VLESS":s.Title+"   ·   "+s.Choice;
         SubscriptionInfo.Text=brokenSubscription?"Ошибка чтения подписки. Замени или удали её перед запуском VPN.":
             s==null?pending?"Ссылка сохранена на этом компьютере. Проверь её, чтобы загрузить список серверов.":
-            "Добавь HTTPS-ссылку от провайдера или файл VLESS. Можно выбрать сервер вручную или по задержке TCP.":
+            "Добавь HTTPS-ссылку от провайдера или файл VLESS. Выбери сервер вручную или включи автовыбор по пингу.":
             (s.Active?"Выбрано для VPN":"Подписка выключена")+"   ·   "+s.Usage;
         SubscriptionInfo.Foreground=Brush(brokenSubscription||s?.Expired==true?"Warn":"Muted");
         UseWireGuard.Visibility=ShowIf(settings.Server!=null && s?.Active==true);
         if(s?.Active==true)
         {
-            ServerLink.Content="VLESS   ·   "+(s.Automatic?"Автовыбор":"Серверы");
+            ServerLink.Content="VLESS   ·   "+(s.Automatic?s.Ping?.Best is int best?$"Авто  {s.Ping.Ms[best]} мс":"Автовыбор":"Серверы");
             if(settings.Server==null)ServerInfo.Text="Для VPN выбрана подписка VLESS. При желании можно добавить свой сервер WireGuard.";
             else ServerInfo.Text="Сохранён как запасной профиль. Для VPN выбрана подписка VLESS.";
         }
@@ -126,8 +126,30 @@ public partial class MainWindow
         if(connect)TunnelGuard.EnsureAvailable();
         if(subscription is {Active:true} s)
         {
-            if(connect)Busy(true);
-            plan.Vless=connect?await s.Choose(lifetime.Token):s.Selected;
+            if(!connect){plan.Vless=s.Selected;return true;}
+            Busy(true);
+            if(s.NeedsPing(TunnelGuard.HappActive()))
+            {
+                using var editor=new Mutex(true,SubscriptionStore.EditorLock,out bool first);
+                try
+                {
+                    if(!first && updating)throw new InvalidDataException("Идёт обновление подписки. Дождись его завершения.");
+                    int finished=0;
+                    HeroTitle.Text="Выбираю сервер по пингу…";
+                    HeroLine.Text=$"Проверено 0 из {s.Nodes.Count}";
+                    var progress=new Progress<PingResult>(_=>{
+                        if(busy && HeroTitle.Text=="Выбираю сервер по пингу…")
+                            HeroLine.Text=$"Проверено {++finished} из {s.Nodes.Count}";
+                    });
+                    var measured=await PingTest.Run(s,progress,lifetime.Token);
+                    s=s.WithPing(measured);
+                    if(first)subscriptions.Save(s);
+                    subscription=s;
+                    ShowSubscription();
+                }
+                finally{if(first)editor.ReleaseMutex();}
+            }
+            plan.Vless=s.Choose();
         }
         else if(settings.Server!=null)plan.Vpn=Vault.Open(settings.Server);
         else if(connect && !Confirm("Сервер VPN не добавлен. Пока правила включены, выбранные для VPN подключения будут заблокированы. Продолжить?"))return false;

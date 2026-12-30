@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using System.Text.RegularExpressions;
 
 namespace Moonlithe;
@@ -140,19 +139,4 @@ public sealed class VlessNode
         return outbound;
     }
 
-    internal async Task<int?> Latency(CancellationToken cancel)
-    {
-        using var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        limit.CancelAfter(TimeSpan.FromSeconds(4));
-        try
-        {
-            var addresses=await PublicTarget.Resolve(Host,limit.Token);
-            using var socket=new TcpClient();
-            var timer=Stopwatch.StartNew();
-            await socket.ConnectAsync(addresses,Port,limit.Token);
-            return Math.Max(1,(int)timer.ElapsedMilliseconds);
-        }
-        catch(Exception e) when(e is IOException or SocketException or OperationCanceledException or InvalidDataException)
-        { cancel.ThrowIfCancellationRequested(); return null; }
-    }
 }

@@ -23,9 +23,11 @@ internal sealed record Subscription
     public long? Upload {get;set;}
     public bool DeviceLimit {get;init;}
     public bool SendDeviceId {get;init;}
+    public PingReport? Ping {get;init;}
 
     [JsonIgnore] public VlessNode Selected=>Nodes[Index];
-    [JsonIgnore] public string Choice=>Automatic?"Автовыбор":Selected.Caption;
+    [JsonIgnore] public string Choice=>Automatic?Ping?.Best is int best?
+        $"Автовыбор   ·   {Nodes[best].Caption}   ·   {Ping.Ms[best]} мс":"Автовыбор":Selected.Caption;
     [JsonIgnore] public bool Expired=>Expires<=DateTimeOffset.UtcNow;
     [JsonIgnore] public string Usage
     {
@@ -46,6 +48,8 @@ internal sealed record Subscription
             throw new InvalidDataException("Проверь список серверов подписки.");
         if(Source!=null)SubscriptionParser.Link(Source);
         if(Source==null && (Refresh||SendDeviceId))throw new InvalidDataException("Источник для обновлений не задан.");
+        if(Ping!=null && (Ping.Ms==null || Ping.Ms.Length!=Nodes.Count || Ping.Ms.Any(m=>m is <=0 or >60000)))
+            throw new InvalidDataException("Проверь сохранённые результаты пинга.");
         foreach(var n in Nodes)n.Validate();
     }
 
@@ -64,38 +68,26 @@ internal sealed record Subscription
             Refresh=old.Refresh,SendDeviceId=old.SendDeviceId};
     }
 
-    internal static async Task<int?[]> Measure(IEnumerable<VlessNode> nodes,CancellationToken cancel)
-    {
-        var list=nodes.ToArray();
-        using var max=CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        max.CancelAfter(TimeSpan.FromSeconds(25));
-        int?[] ms=new int?[list.Length];
-        // Repeated country aliases can represent one physical server.
-        var groups=Enumerable.Range(0,list.Length).GroupBy(i=>(list[i].Host,list[i].Port));
-        try
-        {
-            await Parallel.ForEachAsync(groups,new ParallelOptions{MaxDegreeOfParallelism=6,CancellationToken=max.Token},
-                async (group,token)=>{
-                    var latency=await list[group.First()].Latency(token);
-                    foreach(var i in group)ms[i]=latency;
-                });
-        }
-        catch(OperationCanceledException) when(!cancel.IsCancellationRequested){}
-        return ms;
-    }
     internal static int Fastest(int?[] ms)
     {
         int best=-1;
         for(int i=0;i<ms.Length;i++)
-            if(ms[i]!=null && (best<0 || ms[i]<ms[best]))best=i;
-        if(best<0)throw new InvalidDataException("Серверы не ответили на TCP-проверку. Проверь подключение или выбери сервер вручную.");
+            if(ms[i]>0 && (best<0 || ms[i]<ms[best]))best=i;
+        if(best<0)throw new InvalidDataException(PingTest.NoAnswer);
         return best;
     }
-    internal async Task<VlessNode> Choose(CancellationToken cancel)
+    internal void EnsureCurrent()
     {
         if(Expired)throw new InvalidDataException("Срок подписки истёк. Обнови список серверов.");
+    }
+    internal Subscription WithPing(PingReport report)=>this with {Ping=report,
+        Index=Automatic && report.Best is int best?best:Index};
+    internal bool NeedsPing(bool viaHapp)=>Automatic && Ping?.Fresh(viaHapp,DateTimeOffset.UtcNow)!=true;
+    internal VlessNode Choose()
+    {
+        EnsureCurrent();
         if(!Automatic)return Selected;
-        return Nodes[Fastest(await Measure(Nodes,cancel))];
+        return Nodes[Ping?.Best??throw new InvalidDataException(PingTest.NoAnswer)];
     }
 }
 
@@ -127,7 +119,7 @@ internal static class SubscriptionClient
         using var client=new HttpClient(testHandler??Transport()){Timeout=TimeSpan.FromSeconds(18),
             MaxResponseContentBufferSize=SubscriptionParser.MaxBytes};
         using var request=new HttpRequestMessage(HttpMethod.Get,uri);
-        request.Headers.UserAgent.ParseAdd("Moonlithe/0.3.1 (Windows; sing-box/1.14.12)");
+        request.Headers.UserAgent.ParseAdd("Moonlithe/0.3.2 (Windows; sing-box/1.14.12)");
         request.Headers.Accept.ParseAdd("application/json, text/plain, */*;q=0.1");
         // New installation identifier, scoped to this origin. Never read or imitate Happ's HWID.
         if(sendDevice)request.Headers.Add("x-hwid",SubscriptionStore.DeviceFor(uri));
