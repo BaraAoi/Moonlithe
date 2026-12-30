@@ -15,6 +15,7 @@ internal static partial class Tests
     {
         Alt7Policy();
         StrategyPolicy().GetAwaiter().GetResult();
+        EnginePolicy().GetAwaiter().GetResult();
         Subscriptions();
         var state=Settings.Factory();
         var p=state.Profile();

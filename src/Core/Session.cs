@@ -5,7 +5,8 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Moonlithe;
 
-internal sealed record Request(Profile Plan,int Port,int GentlePort=0);
+// Zapret is the checksum of an installed release, null for the build in the package.
+internal sealed record Request(Profile Plan,int Port,int GentlePort=0,string? Zapret=null);
 
 // The UI stays at desktop privilege. Only the network worker needs UAC.
 // The pipe carries typed rules, never commands, executable paths, or arbitrary sing-box JSON.
@@ -35,6 +36,7 @@ internal sealed class Session : IDisposable
         var board=new Switchboard();
         string? activeJson=null;
         EnginePlan? previous=null;
+        bool chosen=false;
         async Task Shutdown()
         {
             native?.Dispose();native=null;
@@ -85,6 +87,10 @@ internal sealed class Session : IDisposable
                         continue;
                     }
                     var r=JsonSerializer.Deserialize<Request>(line) ?? throw new InvalidDataException("Пустой профиль.");
+                    // One zapret build for the whole life of the worker. The checksum only
+                    // names a folder; its files are verified here again.
+                    if(!chosen){Zapret.Use(r.Zapret==null?null:ZapretPackage.Open(EngineStore.Folder,r.Zapret));chosen=true;}
+                    else if(r.Zapret!=Zapret.Package?.Sha)throw new InvalidOperationException("Версия zapret изменилась. Выключи и снова включи правила.");
                     var plan=EnginePlan.Create(r.Plan);
                     if(plan.Tunnel)TunnelGuard.EnsureAvailable();
                     var json=plan.Tunnel?Routing.Build(plan.Tun,r.Port,board:board,gentlePort:r.GentlePort):null;
@@ -193,7 +199,7 @@ internal sealed class Session : IDisposable
             if(worker==null)await ConnectWorker();
             if(need && (proxy==null || proxy.Exited))first=await Task.Run(()=>Engines.StartProxy(port,false));
             if(needGentle && (gentle==null || gentle.Exited))second=await Task.Run(()=>Engines.StartProxy(gentlePort,true));
-            var message=JsonSerializer.Serialize(new Request(p,port,gentlePort));
+            var message=JsonSerializer.Serialize(new Request(p,port,gentlePort,Zapret.Package?.Sha));
             if(message.Length>1500000)throw new InvalidDataException("Слишком большой профиль.");
             sent=true;
             await Exchange(message,plan);

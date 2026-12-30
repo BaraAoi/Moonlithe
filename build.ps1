@@ -78,7 +78,7 @@ try {
     $files = @('Moonlithe.exe','Moonlithe.dll','Moonlithe.deps.json','Moonlithe.runtimeconfig.json','README.md',
         'Microsoft.Web.WebView2.Core.dll','runtimes/win-x64/native/WebView2Loader.dll','engine/WebView2.LICENSE','engine/WebView2.NOTICE',
         'engine/sing-box.exe','engine/ciadpi.exe','engine/ByeDPI.LICENSE','engine/sing-box.LICENSE','engine/GPL-3.0.txt','engine/SOURCES.md',
-        'server/README.md','server/setup.sh','engine/zapret.LICENSE') + $zapretFiles
+        'server/README.md','server/setup.sh','engine/zapret.LICENSE','engine/led-ui.LICENSE') + $zapretFiles
     $archive = [IO.Compression.ZipFile]::Open((Join-Path $PWD "$zip.tmp"),[IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($file in $files) {

@@ -138,6 +138,14 @@ public partial class MainWindow
         return (subscription?.Nodes.FirstOrDefault(n=>Profile.NodeKey(n)==rule.ServerId)?.Caption??"Сервер недоступен")+"  ·  ";
     }
 
+    // Reading the files of programs takes a moment, so letters are shown first.
+    async void LoadIcons(IEnumerable<string> apps)
+    {
+        if(preview || !await Task.Run(()=>AppIcons.Load(apps)) || lifetime.IsCancellationRequested)return;
+        BuildRows(true);
+        if(Overlay.IsVisible && appCatalog)CatalogSearch(null,null);
+    }
+
     void InitCatalog(Rule? rule)
     {
         List<Choice> nodes=[new("","Общий выбор VPN")];
@@ -207,6 +215,7 @@ public partial class MainWindow
                     if(!name.Equals("Moonlithe.exe",StringComparison.OrdinalIgnoreCase))names.Add(name);
                 }catch(Exception ex) when(ex is InvalidOperationException or InvalidDataException or System.ComponentModel.Win32Exception or NotSupportedException){}
             running=names.Select(n=>new Choice(n,n)).ToList();
+            LoadIcons(names);
         }
         var taken=settings.Rules.Where((_,i)=>i!=editing).SelectMany(r=>r.Targets()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var bundles=Bundles.Where(s=>!taken.Contains(s.Targets.Split(',')[0]))
@@ -215,15 +224,15 @@ public partial class MainWindow
         foreach(var item in items.Where(i=>(i.Label+" "+i.Key).Contains(PresetSearch.Text.Trim(),StringComparison.OrdinalIgnoreCase)))
         {
             var entries=item.Key.Split(',').Where(x=>!taken.Contains(x)).ToArray();
-            var b=new Button{Content=item.Label,ToolTip=entries.Length==0?"Уже в правилах":string.Join(", ",entries),
-                HorizontalContentAlignment=HorizontalAlignment.Left,Padding=new Thickness(9,6,9,6),Margin=new Thickness(0,0,4,4),
+            string title=item.Label.Replace(" · с сайтами","");
+            var b=new Button{Content=item.Label,Style=(Style)FindResource("Pick"),Tag=Brands.Tile(title,item.Key.Split(','),28),ToolTip=entries.Length==0?"Уже в правилах":string.Join(", ",entries),
+                Margin=new Thickness(0,0,4,2),
                 IsEnabled=entries.Length!=0};
             b.Click+=(_,_)=>{
                 bool quick=editing<0 && string.IsNullOrWhiteSpace(EditTargets.Text) && string.IsNullOrWhiteSpace(EditName.Text);
                 if(quick)
                 {
-                    string name=item.Label.Replace(" · с сайтами","");
-                    EditName.Text=name[..Math.Min(48,name.Length)];
+                    EditName.Text=title[..Math.Min(48,title.Length)];
                 }
                 EditTargets.Text=string.Join("\r\n",EditTargets.Text.Split(['\r','\n',',',';'],StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
                     .Concat(entries).Distinct(StringComparer.OrdinalIgnoreCase));

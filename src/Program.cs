@@ -77,8 +77,12 @@ internal static class Program
         try
         {
             var app=new App();app.InitializeComponent();
+            // The zapret release comes first: the names of its strategies are checked in the settings.
+            var engines=new EngineStore();
+            string? damaged=engines.UseInstalledZapret();
             var settings=Vault.Read(Vault.DefaultPath);
-            var main=new MainWindow(settings);
+            var main=new MainWindow(settings,store:engines);
+            if(damaged!=null)main.SetNotice(damaged);
             app.MainWindow=main;
             if(resume)main.Loaded+=Resume;
             async void Resume(object sender,RoutedEventArgs e)

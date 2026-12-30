@@ -2,77 +2,68 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Moonlithe" Title="Moonlithe"
  Icon="Moonlithe.ico" Width="1088" Height="794" MinWidth="898" MinHeight="588"
  WindowStartupLocation="CenterScreen" WindowStyle="None" Background="{StaticResource Ground}"
- Foreground="{StaticResource Ink}" FontFamily="Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+ Foreground="{StaticResource Ink}" FontFamily="{StaticResource Text}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
  Closing="WindowClosing" PreviewKeyDown="KeyHandler" StateChanged="StateChangedHandler">
  <WindowChrome.WindowChrome>
     <WindowChrome CaptionHeight="40" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
  </WindowChrome.WindowChrome>
- <Border x:Name="Shell" Background="{StaticResource Ground}" BorderThickness="1" BorderBrush="#343449">
+ <Border x:Name="Shell" Background="{StaticResource Ground}" BorderThickness="1" BorderBrush="{StaticResource Rim}">
  <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition/></Grid.ColumnDefinitions>
     <Grid Grid.ColumnSpan="2" x:Name="ShellContent">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition/></Grid.ColumnDefinitions>
-    <Border BorderBrush="#242633" BorderThickness="0,0,1,0" Background="#13141E">
-    <Grid Margin="14,0">
-        <Grid.RowDefinitions><RowDefinition Height="86"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <StackPanel Orientation="Horizontal" Margin="4,0,0,0" VerticalAlignment="Center">
-            <Image Source="Moonlithe.ico" Width="35" Height="35" RenderOptions.BitmapScalingMode="HighQuality"/>
-            <TextBlock Text="Moonlithe" FontSize="20" FontWeight="SemiBold" Margin="7,0,0,1"/>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Border BorderBrush="{StaticResource Rim}" BorderThickness="0,0,1,0" Background="{StaticResource Side}">
+    <Grid Margin="12,0">
+        <Grid.RowDefinitions><RowDefinition Height="84"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
+            <Image Source="Moonlithe.ico" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <TextBlock Text="Moonlithe" FontFamily="{StaticResource Display}" FontSize="19" FontWeight="SemiBold" Margin="10,0,0,1"/>
         </StackPanel>
-        <StackPanel Grid.Row="1" Margin="0,10,0,0">
-            <Button x:Name="NavRules" Style="{StaticResource Nav}" Click="Navigate" Tag="0">
-                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontWeight="Normal" Text="&#xE8AB;" Margin="0,0,12,0" FontSize="20"/><TextBlock Text="Маршруты" FontSize="16"/></StackPanel>
-            </Button>
-            <Button x:Name="NavServer" Style="{StaticResource Nav}" Click="Navigate" Tag="1">
-                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontWeight="Normal" Text="&#xE968;" Margin="0,0,12,0" FontSize="20"/><TextBlock Text="Сервер VPN" FontSize="16"/></StackPanel>
-            </Button>
-            <Button x:Name="NavCheck" Style="{StaticResource Nav}" Click="Navigate" Tag="2">
-                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontWeight="Normal" Text="&#xE9D9;" Margin="0,0,12,0" FontSize="20"/><TextBlock Text="Проверка" FontSize="16"/></StackPanel>
-            </Button>
-        </StackPanel>
-        <StackPanel Grid.Row="2" Margin="0,0,0,20">
-            <Button x:Name="NavSettings" Style="{StaticResource Nav}" Click="Navigate" Tag="3">
-                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontWeight="Normal" Text="&#xE713;" Margin="0,0,12,0" FontSize="20"/><TextBlock Text="Настройки" FontSize="16"/></StackPanel>
-            </Button>
-            <Border BorderThickness="0,1,0,0" Margin="7,12,7,0" Padding="6,17,0,2" BorderBrush="{StaticResource Rim}">
-              <StackPanel>
-                <StackPanel Orientation="Horizontal"><Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="#8D95AC" Margin="0,2,8,0"/><TextBlock x:Name="MiniStatus" FontSize="12.5" FontWeight="SemiBold" Text="Выключено"/></StackPanel>
-                <TextBlock Text="Moonlithe  0.5.2" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
-                <TextBlock Text="zapret · bol-van / Flowseal" FontSize="10.5" Foreground="#9498AC" Margin="0,4,0,0" ToolTip="Спасибо bol-van за zapret и zapret2, а Flowseal и участникам проекта — за zapret-discord-youtube."/>
-              </StackPanel>
+        <Grid Grid.Row="1" Margin="0,8,0,0">
+            <Border x:Name="NavMark" Height="42" VerticalAlignment="Top" CornerRadius="10" Background="{StaticResource Tint}" BorderBrush="{StaticResource Rim}" BorderThickness="1">
+                <Border.RenderTransform><TranslateTransform x:Name="NavShift"/></Border.RenderTransform>
             </Border>
-        </StackPanel>
+            <StackPanel>
+                <Button x:Name="NavRules" Style="{StaticResource Nav}" Click="Navigate" Tag="0" Content="Маршруты" local:Glyph.Of="arrow-left-right"/>
+                <Button x:Name="NavServer" Style="{StaticResource Nav}" Click="Navigate" Tag="1" Content="Сервер VPN" local:Glyph.Of="server"/>
+                <Button x:Name="NavEngines" Style="{StaticResource Nav}" Click="Navigate" Tag="4" local:Glyph.Of="package" AutomationProperties.Name="Движки">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Движки"/><Ellipse x:Name="UpdateDot" Width="7" Height="7" Margin="9,2,0,0" Fill="{StaticResource Mark}" Visibility="Collapsed" ToolTip="Есть обновление"/></StackPanel>
+                </Button>
+                <Button x:Name="NavCheck" Style="{StaticResource Nav}" Click="Navigate" Tag="2" Content="Проверка" local:Glyph.Of="activity"/>
+                <Button x:Name="NavSettings" Style="{StaticResource Nav}" Click="Navigate" Tag="3" Content="Настройки" local:Glyph.Of="settings"/>
+            </StackPanel>
+        </Grid>
+        <Border Grid.Row="2" Margin="0,0,0,14" Padding="13,11" CornerRadius="12" Background="{StaticResource Panel}" BorderBrush="{StaticResource Rim}" BorderThickness="1">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal"><Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Muted}" Margin="0,2,8,0"/><TextBlock x:Name="MiniStatus" FontSize="13" FontWeight="SemiBold" Text="Выключено"/></StackPanel>
+            <TextBlock Text="Moonlithe 0.5.2" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,6,0,0"/>
+            <TextBlock Text="zapret · bol-van / Flowseal" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,3,0,0" ToolTip="Спасибо bol-van за zapret и zapret2, а Flowseal и участникам проектов — за zapret-discord-youtube и tg-ws-proxy."/>
+          </StackPanel>
+        </Border>
     </Grid>
     </Border>
     <Grid Grid.Column="1">
-    <Grid.RowDefinitions><RowDefinition Height="43"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="43"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,6,0" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
-        <Button Style="{StaticResource IconButton}" FontSize="12" Width="41" Content="&#xE921;" Click="Minimize" ToolTip="Свернуть"/>
-        <Button Style="{StaticResource IconButton}" FontSize="12" Width="41" Content="&#xE922;" x:Name="MaxButton" Click="Maximize" ToolTip="Размер окна"/>
-        <Button Style="{StaticResource IconButton}" FontSize="13" Width="41" Content="&#xE8BB;" Click="CloseButton" ToolTip="Закрыть"/>
+        <Button Style="{StaticResource IconButton}" Width="40" local:Glyph.Of="minus" Click="Minimize" ToolTip="Свернуть"/>
+        <Button Style="{StaticResource IconButton}" Width="40" local:Glyph.Of="square" x:Name="MaxButton" Click="Maximize" ToolTip="Размер окна"/>
+        <Button Style="{StaticResource IconButton}" Width="40" local:Glyph.Of="x" Click="CloseButton" ToolTip="Закрыть"/>
     </StackPanel>
     <DockPanel Grid.Row="1" Margin="30,0,30,17" LastChildFill="True">
-        <Button DockPanel.Dock="Right" x:Name="ServerLink" Click="Navigate" Tag="1" Background="#191B27" Foreground="#B6BAD2" Padding="12,7" ToolTip="Настроить профиль WireGuard"/>
-        <TextBlock x:Name="PageTitle" Text="Маршруты" FontSize="26" FontWeight="SemiBold"/>
+        <Button DockPanel.Dock="Right" x:Name="ServerLink" Click="Navigate" Tag="1" Background="{StaticResource Panel}" Foreground="{StaticResource Muted}" local:Glyph.Of="server" ToolTip="Настроить сервер VPN"/>
+        <TextBlock x:Name="PageTitle" Text="Маршруты" FontFamily="{StaticResource Display}" FontSize="27" FontWeight="SemiBold"/>
     </DockPanel>
-    <Border x:Name="Notice" Grid.Row="2" Margin="30,0,30,14" CornerRadius="10" Background="#2A253C" Padding="13,8" Visibility="Collapsed">
-        <DockPanel>
-            <Button DockPanel.Dock="Right" x:Name="DismissButton" Style="{StaticResource IconButton}" Content="&#xE8BB;" FontSize="11" Click="Dismiss" ToolTip="Скрыть"/>
-            <Button DockPanel.Dock="Right" x:Name="ApplyButton" Content="Применить" Style="{StaticResource Primary}" Padding="14,5" Click="ApplyClick"/>
-            <TextBlock x:Name="NoticeText" Margin="0,0,10,0" TextWrapping="Wrap" FontSize="13"/>
-        </DockPanel>
-    </Border>
-    <Grid x:Name="ContentGrid" Grid.Row="3" Margin="30,0,22,22">
+    <Grid x:Name="ContentGrid" Grid.Row="2" Margin="30,0,22,22">
       <Grid x:Name="RulesPage">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
           <Grid x:Name="Hero" Height="164" Margin="0,0,8,16">
             <local:Nightscape x:Name="Landscape" IsHitTestVisible="False"/>
-            <Border CornerRadius="16" BorderBrush="#304B4E75" BorderThickness="1" Padding="24,0">
+            <Border CornerRadius="18" BorderBrush="{StaticResource Rim}" BorderThickness="1" Padding="24,0">
              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
-                <TextBlock Text="Правила выключены" x:Name="HeroTitle" FontSize="24" FontWeight="SemiBold"/>
-                <TextBlock x:Name="HeroLine" Text="Все подключения идут напрямую" Foreground="#ECE8FF" FontSize="15" FontWeight="Medium" Margin="0,5,0,17"/>
-                <Button x:Name="Connect" Style="{StaticResource Primary}" Click="ConnectClick" HorizontalAlignment="Left" MinWidth="150">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7E8;" FontFamily="Segoe MDL2 Assets" FontWeight="Normal" FontSize="15" Margin="0,1,9,0"/><TextBlock x:Name="ConnectText" Text="Включить" FontWeight="SemiBold" FontSize="14"/></StackPanel>
+                <TextBlock Text="Правила выключены" x:Name="HeroTitle" FontFamily="{StaticResource Display}" FontSize="25" FontWeight="SemiBold"/>
+                <TextBlock x:Name="HeroLine" Text="Все подключения идут напрямую" Foreground="#D9D5EE" FontSize="14.5" Margin="0,5,0,17"/>
+                <Button x:Name="Connect" Style="{StaticResource Primary}" Click="ConnectClick" HorizontalAlignment="Left" MinWidth="150" Height="40" local:Glyph.Of="power" AutomationProperties.Name="{Binding Text,ElementName=ConnectText}">
+                    <TextBlock x:Name="ConnectText" Text="Включить" FontWeight="SemiBold" FontSize="14"/>
                 </Button>
              </StackPanel>
             </Border>
@@ -86,28 +77,26 @@
             </DockPanel>
           </Border>
           <DockPanel Grid.Row="2" Margin="0,0,8,13">
-              <Button DockPanel.Dock="Right" Click="AddClick" Padding="13,7" Background="#302941" Foreground="#D6C7FF" ToolTip="Новое правило (Ctrl+N)">
-                  <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontWeight="Normal" FontSize="12" Margin="0,0,8,0"/><TextBlock FontSize="13" Text="Добавить"/></StackPanel>
-              </Button>
-              <Grid DockPanel.Dock="Right" Width="186" Margin="0,0,9,0">
-                <TextBox x:Name="FindBox" Padding="16,4,4,4" FontSize="13" TextChanged="Search" ToolTip="Поиск по названию, домену или приложению (Ctrl+F)"/>
-                <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="13" Text="&#xE721;" Margin="11,0,0,0" Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
-                <TextBlock Text="Поиск" x:Name="FindHint" FontSize="13" Margin="33,0,0,0" Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
+              <Button DockPanel.Dock="Right" Click="AddClick" Background="{StaticResource Tint}" Foreground="#DAD4FF" Content="Добавить" local:Glyph.Of="plus" ToolTip="Новое правило (Ctrl+N)"/>
+              <Grid DockPanel.Dock="Right" Width="196" Margin="0,0,9,0">
+                <TextBox x:Name="FindBox" Padding="33,0,8,0" FontSize="13" TextChanged="Search" ToolTip="Поиск по названию, домену или приложению (Ctrl+F)"/>
+                <local:Glyph Kind="search" Width="15" Height="15" HorizontalAlignment="Left" Margin="12,0,0,0" Foreground="{StaticResource Muted}"/>
+                <TextBlock Text="Поиск" x:Name="FindHint" FontSize="13" Margin="36,0,0,0" Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
               </Grid>
               <StackPanel Orientation="Horizontal"><TextBlock Text="Мои правила" Style="{StaticResource H2}"/><TextBlock x:Name="Count" Foreground="{StaticResource Muted}" Margin="9,2,0,0"/></StackPanel>
           </DockPanel>
           <Border Grid.Row="3" Style="{StaticResource Card}" Padding="0,4,0,4" Margin="0,0,8,0">
-              <ScrollViewer x:Name="ListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
-                  <StackPanel x:Name="Rows" Margin="13,0,8,0"/>
+              <ScrollViewer x:Name="ListScroll" Style="{StaticResource Scroller}" PanningMode="VerticalOnly">
+                  <StackPanel x:Name="Rows" Margin="10,0,8,0"/>
               </ScrollViewer>
           </Border>
       </Grid>
-      <ScrollViewer x:Name="ServerPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,0,8,0">
+      <ScrollViewer x:Name="ServerPage" Margin="0,0,-7,0" Visibility="Collapsed" Style="{StaticResource Scroller}">
+        <StackPanel Margin="0,0,15,0">
           <Border Style="{StaticResource Card}" Margin="0,0,0,15">
             <StackPanel>
               <DockPanel>
-                <Button DockPanel.Dock="Right" x:Name="SubscriptionButton" Click="ManageSubscription" Style="{StaticResource Primary}" Margin="12,0,0,0" Content="Добавить подписку"/>
+                <Button DockPanel.Dock="Right" x:Name="SubscriptionButton" Click="ManageSubscription" Style="{StaticResource Primary}" Margin="12,0,0,0" Content="Добавить подписку" local:Glyph.Of="globe"/>
                 <TextBlock x:Name="SubscriptionTitle" Style="{StaticResource H2}" TextTrimming="CharacterEllipsis"/>
               </DockPanel>
               <TextBlock x:Name="SubscriptionInfo" Style="{StaticResource Note}" Margin="0,8,0,0"/>
@@ -119,9 +108,9 @@
               <TextBlock x:Name="ServerTitle" Style="{StaticResource H2}"/>
               <TextBlock x:Name="ServerInfo" Style="{StaticResource Note}" Margin="0,8,0,15"/>
               <StackPanel Orientation="Horizontal">
-                 <Button x:Name="Import" Content="Импортировать .conf" Click="ImportClick"/>
+                 <Button x:Name="Import" Content="Импортировать .conf" Click="ImportClick" local:Glyph.Of="upload"/>
                  <Button x:Name="UseWireGuard" Content="Выбрать WireGuard" Click="WireGuardClick" Margin="10,0,0,0"/>
-                 <Button x:Name="Forget" Foreground="#FFB5BD" Margin="10,0,0,0" Content="Удалить профиль" Click="ForgetClick"/>
+                 <Button x:Name="Forget" Foreground="{StaticResource Danger}" Margin="10,0,0,0" Content="Удалить профиль" Click="ForgetClick" local:Glyph.Of="trash"/>
               </StackPanel>
               <TextBlock Style="{StaticResource Note}" Text="Ключ хранится в зашифрованном виде в текущей учётной записи Windows. Исходный .conf остаётся на диске." Margin="0,15,0,0"/>
             </StackPanel>
@@ -135,22 +124,22 @@
               <TextBlock Style="{StaticResource Note}" Text="В папке server лежат скрипт и инструкция. Скрипт создаст отдельный профиль для этого устройства."/>
               <TextBlock Margin="0,14,0,4" FontWeight="SemiBold" Text="3. Загрузи профиль"/>
               <TextBlock Style="{StaticResource Note}" Text="Скопируй moonlithe.conf на компьютер, импортируй его и выбери VPN для нужных сайтов и приложений."/>
-              <Button Content="Открыть папку server" Click="OpenServer" Margin="0,18,0,0" HorizontalAlignment="Left"/>
+              <Button Content="Открыть папку server" Click="OpenServer" Margin="0,18,0,0" HorizontalAlignment="Left" local:Glyph.Of="folder"/>
             </StackPanel>
           </Border>
         </StackPanel>
       </ScrollViewer>
-      <ScrollViewer x:Name="CheckPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,0,8,0">
+      <ScrollViewer x:Name="CheckPage" Margin="0,0,-7,0" Visibility="Collapsed" Style="{StaticResource Scroller}">
+        <StackPanel Margin="0,0,15,0">
           <Border Style="{StaticResource Card}" Margin="0,0,0,14">
             <StackPanel>
               <DockPanel>
-                <Button DockPanel.Dock="Right" Content="Повторить подбор" Click="RetryStrategy" x:Name="RetryButton"/>
+                <Button DockPanel.Dock="Right" Content="Повторить подбор" Click="RetryStrategy" x:Name="RetryButton" local:Glyph.Of="refresh"/>
                 <TextBlock Text="Голос Discord" Style="{StaticResource H2}"/>
               </DockPanel>
               <TextBlock x:Name="VoiceStatus" TextWrapping="Wrap" Foreground="{StaticResource Warn}" Margin="0,9,0,4"/>
               <TextBlock x:Name="VoiceInfo" Style="{StaticResource Note}"/>
-              <Button Margin="0,10,0,0" HorizontalAlignment="Left" Content="Голос без VPN · ALT7" Click="MediaRoute" ToolTip="Назначить Discord и discord.media режим Анти-DPI. Применяется по кнопке «Применить»."/>
+              <Button Margin="0,10,0,0" HorizontalAlignment="Left" Content="Голос без VPN · ALT7" Click="MediaRoute" local:Glyph.Of="zap" ToolTip="Назначить Discord и discord.media режим Анти-DPI. Применяется по кнопке «Применить»."/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" x:Name="StrategyReport" Margin="0,0,0,14" Visibility="Collapsed">
@@ -158,7 +147,7 @@
               <TextBlock Text="Последний подбор Анти-DPI" Style="{StaticResource H2}"/>
               <TextBlock x:Name="StrategyWinner" TextWrapping="Wrap" Foreground="{StaticResource Mint}" Margin="0,9,0,5"/>
               <TextBlock x:Name="StrategyDetails" Style="{StaticResource Note}"/>
-              <Expander Header="Все замеры" Foreground="{StaticResource Ink}" Margin="0,10,0,0">
+              <Expander Header="Все замеры" Margin="0,8,0,0">
                  <TextBlock Style="{StaticResource Note}" x:Name="StrategyTable" Margin="24,6,0,0"/>
               </Expander>
             </StackPanel>
@@ -167,7 +156,7 @@
             <StackPanel>
                 <TextBlock Text="Discord и YouTube" Style="{StaticResource H2}"/>
                 <TextBlock Style="{StaticResource Note}" Margin="0,7,0,14" Text="Проверим Discord, голосовой шлюз, UDP и главную YouTube в приватном окне WebView2. Без входа в аккаунт и записи звука. Воспроизведение видео не проверяется."/>
-                <Button Style="{StaticResource Primary}" Content="Проверить подключение" x:Name="ServiceButton" Click="ServiceClick" HorizontalAlignment="Left"/>
+                <Button Style="{StaticResource Primary}" Content="Проверить подключение" x:Name="ServiceButton" local:Glyph.Of="activity" Click="ServiceClick" HorizontalAlignment="Left"/>
                 <TextBlock Style="{StaticResource Note}" x:Name="ServiceResult" Margin="0,12,0,0" Visibility="Collapsed"/>
               </StackPanel>
             </Border>
@@ -178,7 +167,7 @@
                 <WrapPanel>
                   <Button x:Name="SiteButton" Click="CheckSites" Content="Проверить сайты" Margin="0,0,8,4"/>
                   <Button Click="AddSites" Content="Добавить правила VPN" Margin="0,0,8,4"/>
-                  <Button Click="OpenSites" Content="Открыть в отдельном Edge" Margin="0,0,0,4"/>
+                  <Button Click="OpenSites" Content="Открыть в отдельном Edge" Margin="0,0,0,4" local:Glyph.Of="external"/>
                 </WrapPanel>
                 <TextBlock x:Name="SiteStatus" Style="{StaticResource Note}" Visibility="Collapsed" Margin="0,8,0,0"/>
               </StackPanel>
@@ -201,14 +190,59 @@
             <StackPanel>
               <TextBlock Style="{StaticResource H2}" Text="Диагностика компонентов"/>
               <TextBlock Style="{StaticResource Note}" Margin="0,7,0,15" Text="Проверим файлы выбранного движка и конфигурацию. Маршруты Windows не изменятся."/>
-              <Button Content="Запустить проверку" x:Name="CheckButton" Click="CheckClick" HorizontalAlignment="Left"/>
+              <Button Content="Запустить проверку" x:Name="CheckButton" local:Glyph.Of="shield-check" Click="CheckClick" HorizontalAlignment="Left"/>
               <TextBlock Style="{StaticResource Note}" x:Name="CheckResult" Margin="0,13,0,0"/>
             </StackPanel>
           </Border>
         </StackPanel>
       </ScrollViewer>
-      <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,0,8,0">
+      <ScrollViewer x:Name="EnginesPage" Margin="0,0,-7,0" Visibility="Collapsed" Style="{StaticResource Scroller}">
+        <StackPanel Margin="0,0,15,0">
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <DockPanel Margin="0,0,0,14">
+                <Border Width="42" Height="42" CornerRadius="12" Background="{StaticResource Solid}" BorderBrush="#24FFFFFF" BorderThickness="1" Margin="0,0,14,0">
+                  <local:Glyph Kind="shield-check" Width="22" Height="22" Foreground="White" HorizontalAlignment="Center"/>
+                </Border>
+                <Border DockPanel.Dock="Right" Style="{StaticResource Pill}" Margin="12,0,0,0"><TextBlock x:Name="ZapretVersion" FontSize="12" FontWeight="SemiBold"/></Border>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="zapret" Style="{StaticResource H2}"/>
+                  <TextBlock Text="Стратегии Анти-DPI из zapret-discord-youtube" Foreground="{StaticResource Muted}" FontSize="12.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DockPanel>
+              <local:EnginePanel x:Name="ZapretPanel"/>
+              <Button x:Name="ZapretReset" Click="ResetZapret" HorizontalAlignment="Left" Margin="0,12,0,0" local:Glyph.Of="undo"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+            <StackPanel>
+              <DockPanel Margin="0,0,0,14">
+                <ContentControl x:Name="TelegramTile" Margin="0,0,14,0" Focusable="False"/>
+                <CheckBox DockPanel.Dock="Right" x:Name="TelegramSwitch" Click="ToggleTelegram" VerticalAlignment="Center" Margin="12,0,0,0" AutomationProperties.Name="Включить TG WS Proxy"/>
+                <Border DockPanel.Dock="Right" Style="{StaticResource Pill}" x:Name="TelegramPill" Margin="12,0,0,0"><TextBlock x:Name="TelegramVersion" FontSize="12" FontWeight="SemiBold"/></Border>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="TG WS Proxy" Style="{StaticResource H2}"/>
+                  <TextBlock x:Name="TelegramStatus" Foreground="{StaticResource Muted}" FontSize="12.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DockPanel>
+              <StackPanel x:Name="TelegramActions" Orientation="Horizontal" Margin="0,0,0,14">
+                <Button x:Name="TelegramOpen" Style="{StaticResource Primary}" Content="Подключить в Telegram" Click="OpenTelegram" local:Glyph.Of="send"/>
+                <Button x:Name="TelegramCopy" Content="Скопировать ссылку" Click="CopyTelegram" Margin="9,0,0,0" local:Glyph.Of="copy"/>
+              </StackPanel>
+              <local:EnginePanel x:Name="TelegramPanel"/>
+              <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0" Text="Локальный прокси MTProto для Telegram Desktop, без VPN и прав администратора. Значок программы появится в трее, там её настройки и журнал. Если Telegram не подключается, выключи в его настройках прокси попытки подключения по IPv6."/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+            <StackPanel>
+              <CheckBox x:Name="UpdateOption" Content="Проверять обновления раз в день" Click="UpdateOptionClick"/>
+              <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="Обновления ставятся только по кнопке. Подойдёт ссылка на репозиторий, релиз или файл релиза GitHub. Каждый файл сверяется с SHA-256 из GitHub до установки и перед запуском."/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+      <ScrollViewer x:Name="SettingsPage" Margin="0,0,-7,0" Visibility="Collapsed" Style="{StaticResource Scroller}">
+        <StackPanel Margin="0,0,15,0">
           <Border Style="{StaticResource Card}">
             <StackPanel>
                <TextBlock Style="{StaticResource H2}" Text="Приложение" Margin="0,0,0,18"/>
@@ -220,11 +254,11 @@
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
             <StackPanel>
                <DockPanel Margin="0,0,0,10">
-                 <Button DockPanel.Dock="Right" x:Name="StrategyButton" Foreground="{StaticResource Lilac}" Click="OpenStrategies"/>
+                 <Button DockPanel.Dock="Right" x:Name="StrategyButton" Foreground="{StaticResource Lilac}" Click="OpenStrategies" local:Glyph.Of="zap"/>
                  <TextBlock Style="{StaticResource H2}" Text="Анти-DPI   ·   zapret"/>
                </DockPanel>
-               <TextBlock Style="{StaticResource Note}" Text="При включении правил автовыбор сравнивает 24 стратегии на выбранных сервисах Discord и YouTube. Вручную можно закрепить одну стратегию и пропустить тест." Margin="0,0,0,14"/>
-               <CheckBox x:Name="OriginalOption" Content="Полный профиль zapret-discord-youtube 2.0.0" Click="OptionsClick"/>
+               <TextBlock x:Name="StrategyNote" Style="{StaticResource Note}" Text="При включении правил автовыбор сравнивает все стратегии на выбранных сервисах Discord и YouTube. Вручную можно закрепить одну стратегию и пропустить тест." Margin="0,0,0,14"/>
+               <CheckBox x:Name="OriginalOption" Content="Полный профиль zapret-discord-youtube" Click="OptionsClick"/>
                <TextBlock Style="{StaticResource Note}" Text="Общие списки сайтов и IP из оригинальной сборки. Может затронуть прямые подключения. Выбор стратегии по правилам действует только при выключенном полном профиле." Margin="0,5,0,14"/>
                <CheckBox x:Name="StunOption" Content="Обрабатывать STUN для голоса Discord" Click="OptionsClick"/>
                <TextBlock Style="{StaticResource Note}" Text="Автовыбор проверит UDP через STUN Google. Фильтр также может затронуть STUN других приложений на тех же портах." Margin="0,5,0,14"/>
@@ -237,53 +271,64 @@
                <TextBlock Style="{StaticResource H2}" Text="Профиль" Margin="0,0,0,10"/>
                <TextBlock Style="{StaticResource Note}" Text="Файл правил не содержит ключей WireGuard. При импорте он заменит текущий список и общий режим."/>
                <WrapPanel Margin="0,15,0,0">
-                 <Button Content="Экспорт правил" Click="ExportClick" Margin="0,0,9,5"/>
-                 <Button Content="Импорт правил" Click="RestoreClick" Margin="0,0,9,5"/>
-                 <Button Content="Сбросить правила" Click="ResetClick" Margin="0,0,0,5"/>
+                 <Button Content="Экспорт правил" Click="ExportClick" Margin="0,0,9,5" local:Glyph.Of="upload"/>
+                 <Button Content="Импорт правил" Click="RestoreClick" Margin="0,0,9,5" local:Glyph.Of="download"/>
+                 <Button Content="Сбросить правила" Click="ResetClick" Margin="0,0,0,5" local:Glyph.Of="undo"/>
                </WrapPanel>
             </StackPanel>
           </Border>
-          <Button Content="Выйти из Moonlithe" Margin="0,14,0,0" HorizontalAlignment="Left" Click="ExitClick"/>
+          <Button Content="Выйти из Moonlithe" Margin="0,14,0,0" HorizontalAlignment="Left" Click="ExitClick" local:Glyph.Of="power"/>
         </StackPanel>
       </ScrollViewer>
     </Grid>
+    <!-- Below the page: a message must not move the control that was just clicked. -->
+    <Border x:Name="Notice" Grid.Row="3" Margin="30,-8,30,22" CornerRadius="12" Background="#221F35" BorderBrush="#3D8B7CF6" BorderThickness="1" Padding="13,7" Visibility="Collapsed">
+        <DockPanel>
+            <Button DockPanel.Dock="Right" x:Name="DismissButton" Style="{StaticResource IconButton}" local:Glyph.Of="x" Click="Dismiss" ToolTip="Скрыть"/>
+            <Button DockPanel.Dock="Right" x:Name="ApplyButton" Content="Применить" Style="{StaticResource Primary}" MinHeight="32" Padding="14,0" Click="ApplyClick"/>
+            <TextBlock x:Name="NoticeText" Margin="0,0,10,0" TextWrapping="Wrap" FontSize="13"/>
+        </DockPanel>
+    </Border>
     </Grid>
     </Grid>
-    <Border Grid.ColumnSpan="2" Background="#CA090912" x:Name="StrategyOverlay" Visibility="Collapsed" WindowChrome.IsHitTestVisibleInChrome="True">
-      <Border Style="{StaticResource Card}" Width="670" VerticalAlignment="Center" Padding="24" KeyboardNavigation.TabNavigation="Cycle">
+    <Border Grid.ColumnSpan="2" Background="{StaticResource Shade}" x:Name="StrategyOverlay" Visibility="Collapsed" WindowChrome.IsHitTestVisibleInChrome="True">
+      <Border x:Name="StrategyDialog" Style="{StaticResource Dialog}" Width="670" MaxHeight="560" KeyboardNavigation.TabNavigation="Cycle">
         <StackPanel>
           <DockPanel>
-            <Button DockPanel.Dock="Right" Content="&#xE8BB;" Style="{StaticResource IconButton}" Click="CloseStrategies" ToolTip="Закрыть"/>
+            <Button DockPanel.Dock="Right" local:Glyph.Of="x" Style="{StaticResource IconButton}" Click="CloseStrategies" ToolTip="Закрыть"/>
             <TextBlock Text="Стратегия zapret" Style="{StaticResource H2}"/>
           </DockPanel>
           <TextBlock Style="{StaticResource Note}" Text="Оставь автоматический подбор или закрепи стратегию для всех доменов Анти-DPI." Margin="0,6,0,12"/>
-          <Button x:Name="AutomaticDpi" Content="Автовыбор   ·   24 стратегии" Click="PickStrategy" Tag="Auto" Margin="3"/>
-          <UniformGrid x:Name="StrategyList" Columns="3" Margin="0,6,0,0"/>
+          <Button x:Name="AutomaticDpi" Content="Автовыбор" Click="PickStrategy" Tag="Auto" Margin="3"/>
+          <ScrollViewer MaxHeight="372" Style="{StaticResource Scroller}" Margin="0,6,-12,0"><UniformGrid x:Name="StrategyList" Columns="3" Margin="0,0,12,0"/></ScrollViewer>
         </StackPanel>
       </Border>
     </Border>
-    <Border Grid.ColumnSpan="2" Background="#C0090912" x:Name="Overlay" Visibility="Collapsed" WindowChrome.IsHitTestVisibleInChrome="True">
-        <Border Style="{StaticResource Card}" Width="820" VerticalAlignment="Center" Padding="20" KeyboardNavigation.TabNavigation="Cycle">
+    <Border Grid.ColumnSpan="2" Background="{StaticResource Shade}" x:Name="Overlay" Visibility="Collapsed" WindowChrome.IsHitTestVisibleInChrome="True">
+        <Border x:Name="RuleDialog" Style="{StaticResource Dialog}" Width="830" Padding="20" KeyboardNavigation.TabNavigation="Cycle">
           <DockPanel>
             <StackPanel Width="235" Margin="0,0,22,0" DockPanel.Dock="Left">
                 <TextBlock Text="Добавить в один клик" Style="{StaticResource H2}" Margin="0,2,0,12"/>
                 <UniformGrid Columns="2">
-                    <Button x:Name="SitesTab" Content="Сайты" Padding="4,7" Click="CatalogTab"/>
-                    <Button x:Name="AppsTab" Content="Программы" Margin="5,0,0,0" Padding="4,7" Click="CatalogTab"/>
+                    <Button x:Name="SitesTab" Content="Сайты" Padding="4,0" MinHeight="34" Click="CatalogTab" local:Glyph.Of="globe"/>
+                    <Button x:Name="AppsTab" Content="Программы" Margin="5,0,0,0" Padding="2,0" MinHeight="34" Click="CatalogTab" local:Glyph.Of="monitor"/>
                 </UniformGrid>
-                <TextBox x:Name="PresetSearch" TextChanged="CatalogSearch" Padding="6,5" Margin="0,10,0,6" ToolTip="Поиск по названию или адресу"/>
-                <ScrollViewer Height="294" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PresetItems"/></ScrollViewer>
+                <Grid Margin="0,9,0,7">
+                  <TextBox x:Name="PresetSearch" TextChanged="CatalogSearch" Padding="32,0,8,0" FontSize="13" MinHeight="34" ToolTip="Поиск по названию или адресу"/>
+                  <local:Glyph Kind="search" Width="14" Height="14" HorizontalAlignment="Left" Margin="12,0,0,0" Foreground="{StaticResource Muted}"/>
+                </Grid>
+                <ScrollViewer Height="296" Style="{StaticResource Scroller}"><StackPanel x:Name="PresetItems" Margin="0,0,7,0"/></ScrollViewer>
                 <TextBlock x:Name="CatalogHint" Style="{StaticResource Note}" Margin="0,8,0,0"/>
             </StackPanel>
             <StackPanel>
-                <DockPanel><Button DockPanel.Dock="Right" Content="&#xE8BB;" Style="{StaticResource IconButton}" Click="CancelClick" ToolTip="Отмена"/><TextBlock Text="Новое правило" x:Name="EditTitle" Style="{StaticResource H2}"/></DockPanel>
+                <DockPanel><Button DockPanel.Dock="Right" local:Glyph.Of="x" Style="{StaticResource IconButton}" Click="CancelClick" ToolTip="Отмена"/><TextBlock Text="Новое правило" x:Name="EditTitle" Style="{StaticResource H2}"/></DockPanel>
                 <TextBlock Text="Название" FontWeight="SemiBold" Margin="0,15,0,6"/>
-                <TextBox x:Name="EditName" TextChanged="CatalogSearch" MaxLength="48" Padding="6,5"/>
+                <TextBox x:Name="EditName" TextChanged="CatalogSearch" MaxLength="48" MinHeight="34"/>
                 <DockPanel Margin="0,13,0,6">
-                    <Button DockPanel.Dock="Right" Content="Выбрать .exe" Click="PickApp" Padding="10,4"/>
+                    <Button DockPanel.Dock="Right" Content="Выбрать .exe" Click="PickApp" Padding="10,0" MinHeight="28" local:Glyph.Of="folder"/>
                     <TextBlock Text="Домены, IP и программы" FontWeight="SemiBold"/>
                 </DockPanel>
-                <TextBox x:Name="EditTargets" TextChanged="TargetsChanged" Padding="6,5" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" Height="74" MaxLength="16384" VerticalScrollBarVisibility="Auto"/>
+                <TextBox x:Name="EditTargets" TextChanged="TargetsChanged" Padding="9,6" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" Height="74" MaxLength="16384" VerticalScrollBarVisibility="Auto"/>
                 <TextBlock Style="{StaticResource Note}" Margin="0,6,0,12" Text="По одному в строке, например example.org или Discord.exe. Учитываются поддомены и все процессы с таким именем."/>
                 <local:ModePicker x:Name="EditMode" HorizontalAlignment="Left"/>
                 <StackPanel x:Name="ServerChoice">
@@ -303,7 +348,7 @@
                 </Grid>
                 <TextBlock x:Name="EditHint" Margin="0,9,0,16" Style="{StaticResource Note}" MinHeight="40"/>
                 <DockPanel>
-                    <Button x:Name="RemoveRule" Content="Удалить" Click="RemoveClick" Foreground="#FFB1BE" Background="Transparent" Padding="3,7"/>
+                    <Button x:Name="RemoveRule" Content="Удалить" Click="RemoveClick" Style="{StaticResource Ghost}" Foreground="{StaticResource Danger}" Padding="8,0" local:Glyph.Of="trash"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Content="Отмена" Click="CancelClick" Margin="0,0,9,0"/>
                         <Button Content="Сохранить" Style="{StaticResource Primary}" Click="SaveClick"/>

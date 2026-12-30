@@ -2,8 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
-using ShapePath=System.Windows.Shapes.Path;
 namespace Moonlithe;
 
 internal static class Ui
@@ -17,57 +15,62 @@ internal static class Ui
         Route.Dpi=>"Локальная обработка без смены IP. Для голоса Discord оставь в правиле Discord.exe и discord.com.",
         Route.Vpn=>"Через подписку VLESS или WireGuard. Без профиля правило закроет доступ при включении.",
         _=>"Прямое соединение без VPN и Анти-DPI."};
-    internal static FrameworkElement Badge(string name)
-    {
-        var (bg,fg,data)=name switch{
-            "YouTube"=>("#F04456","#FFFFFF","M 1 1 L 13 8 L 1 15 Z"),
-            "Discord"=>("#6269EA","#FFFFFF","F0 M2,5 Q5,3 8,3 L9,5 Q12,4 15,5 L16,3 Q19,3 22,5 Q25,11 25,18 L20,21 18,18 Q12,20 7,18 L5,21 0,18 Q0,10 2,5 Z M6,13 A2,2.4 0 1 1 10,13 A2,2.4 0 1 1 6,13 M15,13 A2,2.4 0 1 1 19,13 A2,2.4 0 1 1 15,13"),
-            "Telegram"=>("#349FD3","#FFFFFF","M0,10 L23,1 19,22 10,15 18,6 7,13 Z"),
-            "Spotify"=>("#36C97D","#101C18","M1,3 Q12,-1 23,5 L22,8 Q13,3 2,6 Z M2,9 Q12,6 21,11 L20,14 Q12,9 3,12 Z M4,15 Q12,13 19,17 L18,20 Q12,16 5,18 Z"),
-            "Steam"=>("#284567","#D0EDFF","F0 M0,12 L8,15 13,7 A6,6 0 1 1 19,13 L12,19 Q9,24 5,19 L0,16 Z M15,7 A4,4 0 1 1 23,7 A4,4 0 1 1 15,7"),
-            "ChatGPT"=>("#236A60","#D5FFF2","F0 M12,0 L22,6 22,18 12,24 2,18 2,6 Z M12,3 L19,7 19,17 12,21 5,17 5,7 Z M12,6 L17,9 17,15 12,18 7,15 7,9 Z"),
-            _=>("#34304A","#D4C4FF","")};
-        var frame=new Border{Width=34,Height=34,CornerRadius=new CornerRadius(10),Background=Color(bg)};
-        if(data!="")
-            frame.Child=new ShapePath{Fill=Color(fg),Data=Geometry.Parse(data),Stretch=Stretch.Uniform,Height=name=="YouTube"?14:19,Width=name=="YouTube"?14:21,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        else frame.Child=new TextBlock{Text=System.Globalization.StringInfo.GetNextTextElement(name).ToUpperInvariant(),
-            FontSize=15,FontWeight=FontWeights.SemiBold,Foreground=Color(fg),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        return frame;
-    }
+    internal static void Icon(DependencyObject button,string? name)=>Glyph.SetOf(button,name);
+    // 1 стратегия, 2 стратегии, 5 стратегий.
+    internal static string Count(int n,string one,string few,string many)=>n+" "+
+        (n%100 is >10 and <15?many:(n%10) switch{1=>one,2 or 3 or 4=>few,_=>many});
 }
 
 public sealed class ModePicker : Border
 {
     readonly Dictionary<Route,Button> buttons=[];
+    readonly Border thumb=new(){CornerRadius=new CornerRadius(8),HorizontalAlignment=HorizontalAlignment.Left,BorderThickness=new Thickness(1),BorderBrush=Ui.Color("#1FFFFFFF")};
+    readonly TranslateTransform shift=new();
     public Route Value {get;private set;}
     public event Action<Route>? Chosen;
     public ModePicker()
     {
-        Background=Ui.Color("#10111A"); CornerRadius=new CornerRadius(10);Padding=new Thickness(3);
+        Background=Ui.Color("#0F0E14");BorderBrush=Ui.Color("#17FFFFFF");BorderThickness=new Thickness(1);
+        CornerRadius=new CornerRadius(11);Padding=new Thickness(2);
         VerticalAlignment=VerticalAlignment.Center;HorizontalAlignment=HorizontalAlignment.Right;
         var panel=new StackPanel{Orientation=Orientation.Horizontal};
         foreach(Route mode in Enum.GetValues<Route>())
         {
-            var b=new Button{Content=Ui.Label(mode),ToolTip=Ui.Hint(mode),Padding=new Thickness(6,3,6,3),Width=mode==Route.Vpn?62:93,
-                Height=30,FontWeight=FontWeights.SemiBold,FontSize=12.5};
+            var b=new Button{Content=Ui.Label(mode),ToolTip=Ui.Hint(mode),Width=mode==Route.Vpn?62:93,Style=(Style)Application.Current.FindResource("Segment")};
             b.Click+=(_,_)=>{if(Value!=mode){Set(mode);Chosen?.Invoke(mode);}};
+            b.MouseEnter+=(_,_)=>Paint(mode);b.MouseLeave+=(_,_)=>Paint(mode);
             panel.Children.Add(b);buttons.Add(mode,b);
         }
-        Child=panel;Set(Route.Direct);
+        thumb.RenderTransform=shift;
+        var grid=new Grid();grid.Children.Add(thumb);grid.Children.Add(panel);
+        Child=grid;Show(false);
     }
-    public void Set(Route selected)
+    static (string Back,string Text) Look(Route mode)=>mode switch{
+        Route.Vpn=>("#3B375B","#CFC8FF"),
+        Route.Dpi=>("#1D3A2C","#7BE3A6"),
+        _=>("#323138","#F5F5F7")};
+    void Paint(Route mode)
     {
-        Value=selected;
+        var b=buttons[mode];
+        Motion.Tint(b,Button.ForegroundProperty,Ui.Color(mode==Value?Look(mode).Text:b.IsMouseOver?"#F5F5F7":"#A3A2A5"),IsLoaded);
+    }
+    // Place, width and colours change together, so nothing at the new place lights up before the highlight gets there.
+    void Show(bool animate)
+    {
+        double left=buttons.TakeWhile(x=>x.Key!=Value).Sum(x=>x.Value.Width);
+        Motion.To(shift,TranslateTransform.XProperty,left,Motion.GlideTime,Motion.Glide,animate);
+        Motion.To(thumb,WidthProperty,buttons[Value].Width,Motion.GlideTime,Motion.Glide,animate);
+        Motion.Tint(thumb,BackgroundProperty,Ui.Color(Look(Value).Back),animate);
         foreach(var (mode,b) in buttons)
         {
-            var (bg,fg)=mode switch{
-                Route.Vpn=>("#41365C","#D7C2FF"),
-                Route.Dpi=>("#163E3B","#7CE9CB"),
-                _=>("#2C3040","#E1E4F3")};
-            b.Background=mode==selected?Ui.Color(bg):Brushes.Transparent;
-            b.Foreground=Ui.Color(mode==selected?fg:"#969BB4");
-            System.Windows.Automation.AutomationProperties.SetName(b,Ui.Label(mode)+(mode==selected?" · выбран":""));
+            Paint(mode);
+            System.Windows.Automation.AutomationProperties.SetName(b,Ui.Label(mode)+(mode==Value?" · выбран":""));
         }
+    }
+    internal void Set(Route selected)
+    {
+        if(Value==selected)return;
+        Value=selected;Show(IsLoaded);
     }
 }
 
@@ -96,7 +99,9 @@ public sealed class Nightscape : FrameworkElement
     });
 
     public Nightscape()=>RenderOptions.SetBitmapScalingMode(this,BitmapScalingMode.HighQuality);
-    public bool Active {get;set;}
+    bool active;
+    // The picture is large. It is painted again only when it changes.
+    public bool Active {get=>active;set{if(active!=value){active=value;InvalidateVisual();}}}
     protected override void OnRender(DrawingContext dc)
     {
         double w=ActualWidth,h=ActualHeight;
@@ -105,7 +110,7 @@ public sealed class Nightscape : FrameworkElement
         var random=new Random(9872);
         var c=Ui.Color;
         Color Tone(string hex)=>c(hex).Color;
-        dc.PushClip(new RectangleGeometry(rect,16,16));
+        dc.PushClip(new RectangleGeometry(rect,18,18));
         dc.DrawRectangle(new LinearGradientBrush(Tone("#1C1C3C"),Tone(Active?"#427F85":"#625189"),90),null,rect);
         double x=w*.778,y=h*.405,r=h*.259;
         void Halo(double radius,string inner)
@@ -164,9 +169,9 @@ public sealed class Nightscape : FrameworkElement
         Ridge([.84,.81,.82,.9,.72,.69,.67,.68,.74,.79,.89,.93,.97,.94,.88,.79,.7],"#1D203E","#171A30",true);
         var veil=new LinearGradientBrush();
         veil.StartPoint=new Point(0,0);veil.EndPoint=new Point(1,0);
-        veil.GradientStops.Add(new GradientStop(Tone("#FC24213F"),0));
-        veil.GradientStops.Add(new GradientStop(Tone("#EE262142"),.29));
-        veil.GradientStops.Add(new GradientStop(Tone("#00262142"),.72));
+        veil.GradientStops.Add(new GradientStop(Tone("#F21A1730"),0));
+        veil.GradientStops.Add(new GradientStop(Tone("#DE1C1836"),.29));
+        veil.GradientStops.Add(new GradientStop(Tone("#001C1836"),.72));
         dc.DrawRectangle(veil,null,rect);
         dc.Pop();
     }

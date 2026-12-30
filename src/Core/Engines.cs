@@ -143,6 +143,17 @@ internal sealed class ManagedChild : IDisposable
     public bool Exited=>Process.HasExited;
     public string Error {get;private set;}="";
     bool disposed;
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool IsProcessInJob(IntPtr process,SafeFileHandle job,out bool result);
+    // Also true for the children of the child, such as the second process of a one-file package.
+    internal bool Owns(int pid)
+    {
+        try
+        {
+            using var other=Process.GetProcessById(pid);
+            return IsProcessInJob(other.Handle,job,out bool result) && result;
+        }
+        catch(Exception e) when(e is ArgumentException or InvalidOperationException or Win32Exception){return false;}
+    }
     public ManagedChild(Process process)
     {
         Process=process;

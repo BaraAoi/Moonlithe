@@ -23,7 +23,7 @@ public partial class SubscriptionWindow : Window
     {
         store=storage??new();
         preview=renderOnly;
-        InitializeComponent();
+        InitializeComponent();Frame.Round(this,(System.Windows.Controls.Border)Content);
         if(!preview)
         {
             Width=Math.Min(Width,SystemParameters.WorkArea.Width-8);
@@ -47,7 +47,7 @@ public partial class SubscriptionWindow : Window
         Result.Foreground=Color(warning?"Warn":"Muted");
         if(current!=null)return;
         IntroTitle.Text=warning?"Подписка не добавлена":"Здесь появятся серверы";
-        IntroSymbol.Text=warning?"\uE7BA":"\uE774";
+        IntroSymbol.Kind=warning?"circle-alert":"globe";
         IntroSymbol.Foreground=Color(warning?"Warn":"Lilac");
         IntroText.Text=warning?text:"После импорта выбери страну или включи автовыбор по задержке.\nПроверка подписки не запускает VPN.";
         if(warning)
@@ -89,7 +89,7 @@ public partial class SubscriptionWindow : Window
         AutoUpdate.Visibility=Update.Visibility=ShowIf(s.Source!=null);
         AutoUpdate.ToolTip=$"Каждые {s.Interval} ч, пока запущено основное окно Moonlithe.";
         Automatic.Foreground=Color(s.Automatic?"Mint":"Ink");
-        Automatic.Background=s.Automatic?Ui.Color("#183635"):Ui.Color("#252836");
+        Automatic.Background=Color(s.Automatic?"MintTint":"Raised");
         Automatic.Content=s.Automatic?"✓  Автовыбор":"Автовыбор";
         Automatic.ToolTip=s.Automatic?"Вернуться к ручному выбору сервера":"Использовать сервер с наименьшим пингом среди ответивших";
         DrawPingHeader(s);
@@ -129,11 +129,11 @@ public partial class SubscriptionWindow : Window
     {
         if(!pingCells.TryGetValue(index,out var cell))return;
         int bars=ms switch {null=>0,<=80=>4,<=160=>3,<=300=>2,_=>1};
-        var color=ms==null?Color("Muted"):bars>=3?Color("Mint"):bars==2?Color("Warn"):Ui.Color("#FFA2AB");
+        var color=ms==null?Color("Muted"):bars>=3?Color("Mint"):bars==2?Color("Warn"):Color("Danger");
         cell.Text.Text=pending?pingCancel!=null?"…":"—":ms!=null?$"{ms} мс":"Нет ответа";
         cell.Text.Foreground=color;
         cell.Text.ToolTip=pending?"Ожидает проверки":ms!=null?"Медиана трёх запросов HTTPS через этот сервер":"Не получены три ответа HTTPS";
-        for(int i=0;i<4;i++)((Border)cell.Bars.Children[i]).Background=i<bars?color:Ui.Color("#414558");
+        for(int i=0;i<4;i++)((Border)cell.Bars.Children[i]).Background=i<bars?color:Ui.Color("#4E4D51");
     }
 
     void DrawRows()
@@ -155,7 +155,7 @@ public partial class SubscriptionWindow : Window
             bool selected=s.Automatic?best==i:s.Index==i;
             var line=new DockPanel{Height=46};
             var button=new Button{Content=selected?s.Automatic?"✓  Авто":"✓  Выбран":"Выбрать",MinWidth=100,VerticalAlignment=VerticalAlignment.Center,
-                Padding=new Thickness(10,6,10,6),Foreground=Color(selected?"Mint":"Ink"),Background=selected?Ui.Color("#183635"):Ui.Color("#252836")};
+                Padding=new Thickness(10,0,10,0),Foreground=Color(selected?"Mint":"Ink"),Background=Color(selected?"MintTint":"Raised"),MinHeight=32};
             button.ToolTip="Выбрать вручную";
             button.Click+=(_,_)=>Change(s with {Index=index,Automatic=false},"Выбран сервер «"+label+"».");
             DockPanel.SetDock(button,Dock.Right);line.Children.Add(button);
@@ -435,7 +435,7 @@ internal static class ServerBadge
         var info=Flags.FirstOrDefault(x=>iso!=""?x.Code==iso:x.Words.Split('|').Any(w=>name.Contains(w,StringComparison.OrdinalIgnoreCase)));
         if(iso=="")iso=info.Code??"";
         if(match.Success && name.Length>match.Length)name=name.Replace(match.Value,"").Trim();
-        var box=new Border{Width=31,Height=21,CornerRadius=new CornerRadius(4),Background=Ui.Color("#332C4D"),VerticalAlignment=VerticalAlignment.Center};
+        var box=new Border{Width=31,Height=21,CornerRadius=new CornerRadius(4),Background=Ui.Color("#3B375B"),VerticalAlignment=VerticalAlignment.Center};
         var c=new Canvas{Width=31,Height=21,Clip=new RectangleGeometry(new Rect(0,0,31,21),4,4)};
         void Area(double x,double y,double width,double height,string hex)
         {
@@ -459,7 +459,7 @@ internal static class ServerBadge
         }
         if(c.Children.Count!=0)box.Child=c;
         else box.Child=new TextBlock{Text=iso!=""?iso:(index+1).ToString("00"),HorizontalAlignment=HorizontalAlignment.Center,
-            FontSize=11,FontWeight=FontWeights.SemiBold,Foreground=Ui.Color("#C0ADFF")};
+            FontSize=11,FontWeight=FontWeights.SemiBold,Foreground=Ui.Color("#CFC8FF")};
         return (box,name);
     }
 }

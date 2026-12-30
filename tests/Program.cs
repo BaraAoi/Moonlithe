@@ -35,6 +35,10 @@ internal static partial class Tests
             else if(args.Contains("--alt7-live")) Live().GetAwaiter().GetResult();
             else if(args.Contains("--alt7-parse")) Alt7Parse().GetAwaiter().GetResult();
             else if(args.Contains("--render"))Render();
+            else if(args.Contains("--window"))ShowWindow();
+            else if(args.Contains("--film"))FilmPresses();
+            else if(args.Contains("--engines-window"))EnginesWindow();
+            else if(args.Contains("--engines-live"))EnginesLive().GetAwaiter().GetResult();
             else
             {
                 if(!args.Contains("--network-only"))Policy();
@@ -103,7 +107,10 @@ internal static partial class Tests
         // Resources are resolved relative to the Moonlithe XAML assembly.
         var app=new App();app.InitializeComponent();
         var state=Settings.Factory();
-        var w=new MainWindow(state,true);
+        // Never the files of an installed copy.
+        string engines=Path.Combine(".cache/tests",Guid.NewGuid().ToString("N"));
+        var store=new EngineStore(engines);
+        var w=new MainWindow(state,true,store);
         var root=(FrameworkElement)w.Content;
         Directory.CreateDirectory(".cache/render");
         void Snap(string file,int x=1086,int y=792)
@@ -129,13 +136,39 @@ internal static partial class Tests
         save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(state.Rules.First().Name=="My server" && state.Rules.Count==7,"save in rule editor");
         var picker=(ModePicker)((System.Windows.Controls.DockPanel)((System.Windows.Controls.Border)w.Rows.Children[0]).Child).Children[1];
+        var shownRow=w.Rows.Children[0];
         foreach(var mode in new[]{Route.Vpn,Route.Direct,Route.Dpi}){
             FindButton(picker,Ui.Label(mode))!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(state.Rules[0].Mode==mode,"mode button "+mode);
             picker=(ModePicker)((System.Windows.Controls.DockPanel)((System.Windows.Controls.Border)w.Rows.Children[0]).Child).Children[1];
         }
+        Check(w.Rows.Children[0]==shownRow && picker.Value==Route.Dpi,"a new mode keeps the row and moves its highlight");
+        FindButton(w.GlobalMode,Ui.Label(Route.Vpn))!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        double Top(){root.Measure(new(1086,792));root.Arrange(new Rect(0,0,1086,792));root.UpdateLayout();return w.GlobalMode.TranslatePoint(new System.Windows.Point(),root).Y;}
+        double Side()=>w.Rows.ActualWidth;
+        double told=Top(),wide=Side();Check(w.Notice.IsVisible || w.Notice.Visibility==Visibility.Visible,"warning without a server");
+        Check(Side()==wide,"a scrollbar does not change the width");
+        Snap("notice");
+        FindButton(w.GlobalMode,Ui.Label(Route.Direct))!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(w.Notice.Visibility==Visibility.Collapsed && Top()==told,"a message does not move the page");
+        var way=Enumerable.Range(0,101).Select(i=>Motion.Glide.Ease(i/100d)).ToArray();
+        Check(way[0]==0 && Math.Abs(way[100]-1)<1e-9 && way.Max()<1.004 && way[33]>.55,"highlight starts at once and does not overshoot");
         Snap("compact",896,586);
         w.ShowPage(1);Snap("server");w.ShowPage(2);Snap("check");w.ShowPage(3);Snap("settings");
+        w.ShowPage(4);
+        Check(w.EnginesPage.Visibility==Visibility.Visible && w.TelegramSwitch.Visibility==Visibility.Collapsed &&
+            w.ZapretPanel.Link.Text==EngineStore.ZapretSource.ToString() && w.ZapretReset.Visibility==Visibility.Collapsed,"engines page before any download");
+        Snap("engines");
+        var next=new Release(EngineStore.ZapretSource,"2.1.0",new DateTimeOffset(2026,12,20,12,0,0,TimeSpan.Zero),[]);
+        w.ZapretPanel.Offer(next,new ReleaseAsset("zapret-discord-youtube-2.1.0.zip",3_500_000,new string('A',64),next.Link.Api),"Установить 2.1.0","Flowseal/zapret-discord-youtube   ·   3,3 МБ   ·   20.12.2026");
+        w.UpdateDot.Visibility=Visibility.Visible;
+        w.TelegramPanel.Begin("Загружаю TgWsProxy_windows.exe…",true,default);w.TelegramPanel.Progress(.62);
+        Snap("engines-update",896,586);
+        Check(w.ZapretPanel.Found?.Release.Tag=="2.1.0" && !w.TelegramPanel.Link.IsEnabled,"update offered while another file is loading");
+        w.ZapretPanel.Link.Text="https://github.com/other/project";
+        Check(w.ZapretPanel.Found==null && w.ZapretPanel.Action.Visibility==Visibility.Collapsed,"another link needs another check");
+        w.TelegramPanel.End();w.UpdateDot.Visibility=Visibility.Collapsed;
+        w.ShowPage(3);
         w.StrategyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Snap("strategies",896,586);
         Check(w.StrategyList.Children.Count==24 && w.StrategyOverlay.Visibility==Visibility.Visible,"all manual strategies");
@@ -191,6 +224,11 @@ internal static partial class Tests
         Check(!empty.PendingCheck.IsEnabled,"pasted link disables retry of the previous address");
         empty.Input.Clear();
         Check(empty.PendingCheck.IsEnabled,"clearing field restores pending retry");
+        foreach(var site in MainWindow.Sites)Check(Brands.Find(site.Name,[])==site.Name,"mark for "+site.Name);
+        foreach(var bundle in MainWindow.Bundles)Check(Brands.Find("Другое имя",bundle.Targets.Split(','))==bundle.Name,"mark by address "+bundle.Name);
+        Check(Brands.Find("Видео",["www.youtube.com"])=="YouTube" && Brands.Find("Свой",["example.com","notyoutube.com","game.exe"])==null,"marks only for known addresses");
+        foreach(var name in BrandData.Glyphs.Keys)Check(((System.Windows.Shapes.Path)Brands.Tile(name,[]).Child).Data.Bounds is {Width:>4 and <26,Height:>4 and <26},"shape "+name);
+        foreach(var (name,shape) in IconData.Shapes)Check(Geometry.Parse(shape).Bounds is {Left:>=-.1,Top:>=-.1,Right:<=24.1,Bottom:<=24.1},"icon "+name);
         empty.Close();editor.Close();w.Close();app.Shutdown();
     }
     static Button? FindButton(DependencyObject parent,string name)

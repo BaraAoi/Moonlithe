@@ -113,6 +113,15 @@ public sealed class Settings
     internal const string YouTube=OldYouTube+",yt4.ggpht.com,jnn-pa.googleapis.com,wide-youtube.l.google.com,youtube-ui.l.google.com,youtubeembeddedplayer.googleapis.com,youtubekids.com,youtube.googleapis.com,yt-video-upload.l.google.com,ytimg.l.google.com";
     internal const string Discord=OldDiscord+",dis.gd,discord-attachments-uploads-prd.storage.googleapis.com,discord.app,discord.co,discord.design,discord.dev,discord.gift,discord.gifts,discord.new,discord.store,discord.status,discord-activities.com,discordactivities.com,discordmerch.com,discordpartygames.com,discordsays.com,discordsez.com";
 
+    // Another zapret release may have other strategies. A name it does not know goes back to automatic.
+    internal bool ForgetMissingStrategies()
+    {
+        bool changed=!Strategies.Known(DpiStrategy);
+        if(changed)DpiStrategy=Strategies.Auto;
+        foreach(var rule in Rules.Where(r=>!Strategies.Known(r.Strategy))){rule.Strategy=Strategies.Auto;changed=true;}
+        return changed;
+    }
+
     // Only expand unchanged 0.1 presets. Preserve the user's modes and separately assigned targets.
     public int PresetVersion {get;set;}
     internal void UpgradePresets()
@@ -252,6 +261,7 @@ public static class Vault
         if (!File.Exists(path)) return Settings.Factory();
         if (new FileInfo(path).Length>2_000_000) throw new InvalidDataException("Слишком большой файл настроек.");
         var s=JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? throw new InvalidDataException("Настройки повреждены.");
+        s.ForgetMissingStrategies();
         s.Rules=s.Profile(false).Rules;
         s.UpgradePresets();
         return s;
