@@ -7,7 +7,7 @@ namespace Moonlithe;
 
 internal sealed record Request(Profile Plan,int Port);
 
-// The UI stays at desktop privilege. Only the TUN worker needs UAC.
+// The UI stays at desktop privilege. Only the network worker needs UAC.
 // The pipe carries typed rules, never commands, executable paths, or arbitrary sing-box JSON.
 internal sealed class Session : IDisposable
 {
@@ -21,6 +21,8 @@ internal sealed class Session : IDisposable
     int port;
     bool alternate;
     public bool Active {get;private set;}
+    public string Label {get;private set;}="";
+    public int NativePid {get;private set;}
     public bool Healthy => Active && worker is {HasExited:false} && proxy is not {Exited:true};
     static StreamWriter Writer(Stream s)=>new(s,new UTF8Encoding(false),4096,true){AutoFlush=true};
     static StreamReader Reader(Stream s)=>new(s,Encoding.UTF8,false,4096,true);
@@ -28,7 +30,12 @@ internal sealed class Session : IDisposable
     public static async Task<int> Serve(string token,int controller)
     {
         if(!Guid.TryParseExact(token,"N",out _))return 1;
-        ManagedChild? engine=null;
+        ManagedChild? engine=null, native=null;
+        async Task Shutdown()
+        {
+            native?.Dispose();native=null;
+            if(engine!=null){try{await engine.GracefulStop();}finally{engine.Dispose();engine=null;}}
+        }
         using var pipe=new NamedPipeClientStream(".","moonlithe-"+token, PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification);
         try
         {
@@ -41,18 +48,24 @@ internal sealed class Session : IDisposable
             while(true)
             {
                 var next=input.ReadLineAsync();
-                if(engine!=null && await Task.WhenAny(next,engine.Process.WaitForExitAsync())!=next) return 4;
+                var events=new List<Task>{next};
+                if(engine!=null)events.Add(engine.Process.WaitForExitAsync());
+                if(native!=null)events.Add(native.Process.WaitForExitAsync());
+                if(await Task.WhenAny(events)!=next) return 4;
                 var line=await next;
                 if(line==null || line=="stop")break;
                 if(line.Length>1500000)return 5;
                 try
                 {
                     var r=JsonSerializer.Deserialize<Request>(line) ?? throw new InvalidDataException("Пустой профиль.");
-                    var json=Routing.Build(r.Plan,r.Port);
-                    await Engines.Check(json);
-                    if(engine!=null){await engine.GracefulStop();engine.Dispose();engine=null;}
-                    engine=await Engines.StartCore(json);
-                    await output.WriteLineAsync("ok");
+                    var plan=EnginePlan.Create(r.Plan);
+                    var json=plan.Tunnel?Routing.Build(plan.Tun,r.Port):null;
+                    if(json!=null)await Engines.Check(json);
+                    if(plan.Native && Zapret.IsRunning(native?.Process.Id??0))throw new InvalidOperationException(Zapret.Conflict);
+                    await Shutdown();
+                    if(plan.Native)native=await Zapret.Start(plan);
+                    if(json!=null)engine=await Engines.StartCore(json);
+                    await output.WriteLineAsync("ok "+(native?.Process.Id??0));
                 }
                 catch(Exception e)
                 {
@@ -65,7 +78,7 @@ internal sealed class Session : IDisposable
         catch{return 6;}
         finally
         {
-            if(engine!=null){ try{await engine.GracefulStop();} finally{engine.Dispose();} }
+            await Shutdown();
         }
     }
 
@@ -92,11 +105,11 @@ internal sealed class Session : IDisposable
         if (!p.Uses(Route.Vpn) && !p.Uses(Route.Dpi)) {await Stop();return;}
         p.Validated();
         if(!p.Uses(Route.Vpn)) p.Vpn=null;
-        bool need=p.Uses(Route.Dpi);
+        var plan=EnginePlan.Create(p);
+        if(plan.Native && Zapret.IsRunning(NativePid))throw new InvalidOperationException(Zapret.Conflict);
+        bool need=plan.Proxy;
         bool rotate=need && (proxy==null||proxy.Exited||alternate!=p.AlternateDpi);
         int nextPort=rotate?Engines.FreePort():port;
-        var json=Routing.Build(p,nextPort);
-        await Task.Run(()=>Engines.Check(json));
         ManagedChild? replacement=null;
         try
         {
@@ -104,7 +117,10 @@ internal sealed class Session : IDisposable
             if(rotate) replacement=await Task.Run(()=>Engines.StartProxy(nextPort,p.AlternateDpi));
             await writer!.WriteLineAsync(JsonSerializer.Serialize(new Request(p,nextPort))).WaitAsync(TimeSpan.FromSeconds(8));
             var status=await reader!.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(40));
-            if(status!="ok")throw new InvalidOperationException(status?.Replace("error ","")??"Сетевой процесс завершился.");
+            if(status==null || !status.StartsWith("ok ") || !int.TryParse(status[3..],out var pid) || plan.Native!=(pid>0))
+                throw new InvalidOperationException(status?.Replace("error ","")??"Сетевой процесс завершился.");
+            NativePid=pid;
+            Label=plan.Label;
             if(!need||rotate){proxy?.Dispose();proxy=replacement;replacement=null;}
             port=nextPort;
             alternate=p.AlternateDpi;
@@ -134,6 +150,7 @@ internal sealed class Session : IDisposable
     public void Dispose()
     {
         Active=false;
+        NativePid=0;Label="";
         channel?.Dispose();channel=null; reader=null;writer=null;
         worker?.Dispose();worker=null;
         proxy?.Dispose();proxy=null;

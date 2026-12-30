@@ -18,7 +18,8 @@ public partial class MainWindow : Window
     readonly Forms.NotifyIcon? tray;
     readonly Forms.ToolStripMenuItem? trayToggle;
     readonly bool preview;
-    bool busy,dirty,exit,closed;
+    bool busy,dirty,exit,closed,external;
+    int networkVersion;
     int page,editing=-1;
     string? notice;
     const string StartupKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -42,7 +43,14 @@ public partial class MainWindow : Window
             using var stream=Application.GetResourceStream(new Uri("Moonlithe.ico",UriKind.Relative)).Stream;
             tray=new Forms.NotifyIcon{Text="Moonlithe",Icon=new System.Drawing.Icon(stream),ContextMenuStrip=menu,Visible=true};
             tray.DoubleClick+=(_,_)=>Dispatcher.InvokeAsync(Reveal);
+            external=Zapret.IsRunning();
             watch.Tick+=async (_,_)=>{
+                if(!busy && Zapret.IsRunning(session.NativePid)!=external)
+                {
+                    external=!external;
+                    if(!external && notice==Zapret.Conflict)notice=null;
+                    ClearProbe();UpdateStatus();
+                }
                 if(!busy && session.Active && !session.Healthy)
                 {
                     Busy(true);
@@ -75,7 +83,7 @@ public partial class MainWindow : Window
         {
             var cfg=Vault.Open(settings.Server);
             ServerTitle.Text=$"WireGuard   ·   {cfg.Endpoint}:{cfg.Port}";
-            ServerInfo.Text=$"Профиль добавлен   ·   {string.Join(", ",cfg.Address)}\nVPN применяется только к выбранным целям. При выключенных правилах весь трафик идёт напрямую.";
+            ServerInfo.Text=$"Профиль добавлен   ·   {string.Join(", ",cfg.Address)}\nVPN применяется только к выбранным целям, пока включены правила.";
             ServerLink.Content="WireGuard   ·   Профиль";
         }
         catch
@@ -101,19 +109,21 @@ public partial class MainWindow : Window
         ConnectText.Text=busy?"Подожди…":on?"Выключить":"Включить";
         Connect.Background=Brush(on?"Mint":"Lilac");
         int d=settings.Rules.Count(x=>x.Mode==Route.Dpi),v=settings.Rules.Count(x=>x.Mode==Route.Vpn);
-        HeroLine.Text=on?(dirty?"Есть изменения, которые нужно применить":$"Анти-DPI   {d}     ·     VPN   {v}     ·     Остальные — {Ui.Label(settings.Default).ToLowerInvariant()}")
-            :"Все подключения идут напрямую";
+        HeroLine.Text=on?(dirty?"Есть изменения, которые нужно применить":$"{session.Label}    ·    Анти-DPI   {d}    ·    VPN   {v}    ·    Остальные — {Ui.Label(settings.Default).ToLowerInvariant()}")
+            :external?"Сеть обрабатывает внешний zapret":"Moonlithe не меняет подключение";
         NoticeText.Text=dirty ? "Изменения сохранены. Перезапусти правила, чтобы они вступили в силу." :
-            notice ?? (noVpn?"Сервер не добавлен. При включении цели с режимом VPN будут заблокированы.":"");
+            notice ?? (external?(on?"Запущен ещё один zapret. Другие программы могут влиять на маршруты.":Zapret.Conflict)
+                :noVpn?"Сервер не добавлен. При включении цели с режимом VPN будут заблокированы.":"");
         ApplyButton.Visibility=ShowIf(dirty);
         ApplyButton.IsEnabled=!busy;
         DismissButton.Visibility=ShowIf(!dirty && notice!=null);
         Notice.Visibility=ShowIf(NoticeText.Text.Length!=0);
-        NoticeText.Foreground=Brush(noVpn&&!dirty?"Warn":"Ink");
+        NoticeText.Foreground=Brush((noVpn||external)&&!dirty?"Warn":"Ink");
         ServerLink.Visibility=ShowIf(page!=1);
     }
     void Busy(bool value)
     {
+        if(value)ClearProbe();
         busy=value;ContentGrid.IsEnabled=!value;ServerLink.IsEnabled=!value;
         UpdateStatus();
     }
@@ -270,19 +280,57 @@ public partial class MainWindow : Window
         catch(Exception ex){Prediction.Foreground=Brush("Warn");Prediction.Text=ex.Message;}
     }
     void PreviewClick(object sender,RoutedEventArgs e)=>Predict();
-    async void CheckClick(object sender,RoutedEventArgs e)
+    void ClearProbe()
     {
-        CheckButton.IsEnabled=false;CheckResult.Text="Проверяю ядро и локальный прокси…";CheckResult.Foreground=Brush("Muted");
+        networkVersion++;
+        ServiceResult.Visibility=Visibility.Collapsed;
+    }
+    async void ServiceClick(object sender,RoutedEventArgs e)
+    {
+        int version=networkVersion;
+        var source=external?"Внешний zapret":session.Active?"Moonlithe · "+session.Label:"Правила выключены";
+        ServiceButton.IsEnabled=false;
+        ServiceResult.Visibility=Visibility.Visible;
+        ServiceResult.Foreground=Brush("Muted");
+        ServiceResult.Text="Проверяю подключение…";
         try
         {
-            var p=settings.Profile();
-            await Task.Run(async ()=>{
-                var port=Engines.FreePort();
-                await Engines.Check(Routing.Build(p,port));
-                using var dpi=await Engines.StartProxy(port,p.AlternateDpi);
+            var result=await ServiceProbe.Run();
+            if(version!=networkVersion)return;
+            bool ok=result.All(x=>x.Success);
+            ServiceResult.Foreground=Brush(ok?"Mint":"Warn");
+            ServiceResult.Text=source+"   ·   "+DateTime.Now.ToString("HH:mm:ss")+"\n"+string.Join("\n",result.Select(x=>x.ToString()));
+        }
+        catch(Exception ex){ServiceResult.Foreground=Brush("Warn");ServiceResult.Text=Engines.Brief(ex.Message);}
+        finally{ServiceButton.IsEnabled=true;}
+    }
+    async void CheckClick(object sender,RoutedEventArgs e)
+    {
+        CheckButton.IsEnabled=false;CheckResult.Text="Проверяю компоненты…";CheckResult.Foreground=Brush("Muted");
+        try
+        {
+            var plan=EnginePlan.Create(settings.Profile());
+            CheckResult.Text=await Task.Run(async ()=>{
+                List<string> checks=[];
+                if(plan.Native)
+                {
+                    using var files=new Zapret.Verified();
+                    checks.Add("✓  Проверены файлы ALT7 и правила доменов");
+                }
+                int port=plan.Proxy?Engines.FreePort():0;
+                if(plan.Tunnel)
+                {
+                    await Engines.Check(Routing.Build(plan.Tun,port));
+                    checks.Add("✓  sing-box принял настройки маршрутов");
+                }
+                if(plan.Proxy)
+                {
+                    using var dpi=await Engines.StartProxy(port,plan.Tun.AlternateDpi);
+                    checks.Add("✓  ByeDPI ответил по SOCKS5");
+                }
+                return checks.Count==0?"Все правила прямые. Сетевые компоненты не требуются.":string.Join("\n",checks);
             });
             CheckResult.Foreground=Brush("Mint");
-            CheckResult.Text="✓  Оба файла совпадают с проверенными версиями\n✓  sing-box принял настройки маршрутов\n✓  ByeDPI ответил по SOCKS5 на этом ПК\n\nДоступность сайтов и сервера этим тестом не проверяется.";
         }
         catch(Exception ex){CheckResult.Foreground=Brush("Warn");CheckResult.Text=Engines.Brief(ex.Message);}
         finally{CheckButton.IsEnabled=true;}
@@ -355,6 +403,7 @@ public partial class MainWindow : Window
             notice=null;
             Busy(true);
             if(stop)await session.Stop();else await session.Apply(plan);
+            external=Zapret.IsRunning(session.NativePid);
             dirty=false;
         }
         catch(Exception ex)

@@ -35,7 +35,7 @@
             <Border BorderThickness="0,1,0,0" Margin="7,12,7,0" Padding="6,17,0,2" BorderBrush="{StaticResource Rim}">
               <StackPanel>
                 <StackPanel Orientation="Horizontal"><Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="#8D95AC" Margin="0,2,8,0"/><TextBlock x:Name="MiniStatus" FontSize="12.5" FontWeight="SemiBold" Text="Выключено"/></StackPanel>
-                <TextBlock Text="Moonlithe  0.1.0" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
+                <TextBlock Text="Moonlithe  0.2.0" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
               </StackPanel>
             </Border>
         </StackPanel>
@@ -130,7 +130,15 @@
         <StackPanel Margin="0,0,8,0">
           <Border Style="{StaticResource Card}">
             <StackPanel>
-              <TextBlock Text="Какое правило сработает?" Style="{StaticResource H2}"/>
+                <TextBlock Text="Discord и YouTube" Style="{StaticResource H2}"/>
+                <TextBlock Style="{StaticResource Note}" Margin="0,7,0,14" Text="Проверим обновления Discord, API, подключение к шлюзу и ответы YouTube по текущей сети. Без входа в аккаунт. Голос и воспроизведение видео проверяются отдельно."/>
+                <Button Style="{StaticResource Primary}" Content="Проверить подключение" x:Name="ServiceButton" Click="ServiceClick" HorizontalAlignment="Left"/>
+                <TextBlock Style="{StaticResource Note}" x:Name="ServiceResult" Margin="0,12,0,0" Visibility="Collapsed"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Margin="0,15,0,0">
+              <StackPanel>
+                <TextBlock Text="Какое правило сработает?" Style="{StaticResource H2}"/>
               <TextBlock Style="{StaticResource Note}" Margin="0,6,0,17" Text="Прогноз по сохранённым правилам. Можно указать только один параметр. Проверка не открывает сайт."/>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="15"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -145,7 +153,7 @@
           <Border Style="{StaticResource Card}" Margin="0,15,0,0">
             <StackPanel>
               <TextBlock Style="{StaticResource H2}" Text="Диагностика компонентов"/>
-              <TextBlock Style="{StaticResource Note}" Margin="0,7,0,15" Text="Сверит SHA-256, проверит конфигурацию sing-box и локальное подключение к ByeDPI. Маршруты Windows не изменятся."/>
+              <TextBlock Style="{StaticResource Note}" Margin="0,7,0,15" Text="Проверим файлы выбранного движка и конфигурацию. Маршруты Windows не изменятся."/>
               <Button Content="Запустить проверку" x:Name="CheckButton" Click="CheckClick" HorizontalAlignment="Left"/>
               <TextBlock Style="{StaticResource Note}" x:Name="CheckResult" Margin="0,13,0,0"/>
             </StackPanel>
@@ -159,15 +167,15 @@
                <TextBlock Style="{StaticResource H2}" Text="Приложение" Margin="0,0,0,18"/>
                <CheckBox x:Name="TrayOption" Content="При закрытии сворачивать в трей" Click="OptionsClick"/>
                <CheckBox x:Name="StartupOption" Content="Открывать в трее при входе в Windows" Click="OptionsClick" Margin="0,16,0,0"/>
-               <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="Сеть меняется только по кнопке «Включить». Для запуска TUN Windows запросит права администратора."/>
+               <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="Сеть меняется только по кнопке «Включить». Для запуска ALT7 и TUN нужны права администратора Windows."/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
             <StackPanel>
                <TextBlock Style="{StaticResource H2}" Text="Локальный обход" Margin="0,0,0,9"/>
-               <TextBlock Style="{StaticResource Note}" Text="ByeDPI обрабатывает веб-трафик TCP на портах 80 и 443. Для выбранных целей UDP 443 блокируется, чтобы браузер перешёл на TCP. Другие порты идут напрямую. Для голоса Discord может понадобиться VPN." Margin="0,0,0,14"/>
-               <CheckBox x:Name="AltOption" Content="Альтернативная стратегия ByeDPI" Click="OptionsClick"/>
-               <TextBlock Style="{StaticResource Note}" Text="Попробуй, если основной вариант не работает у твоего провайдера." Margin="0,5,0,0"/>
+               <TextBlock Style="{StaticResource Note}" Text="По умолчанию для доменов работает zapret ALT7. Правило Discord включает голосовой UDP по протоколам Discord и STUN. Для других программ, IP и общего режима Анти-DPI используется ByeDPI через TUN." Margin="0,0,0,14"/>
+               <CheckBox x:Name="AltOption" Content="Использовать только ByeDPI для Анти-DPI" Click="OptionsClick"/>
+               <TextBlock Style="{StaticResource Note}" Text="Запасной вариант для TCP 80 и 443. Отключает ALT7, включая обработку голоса Discord." Margin="0,5,0,0"/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">

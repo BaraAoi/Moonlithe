@@ -75,7 +75,7 @@ public sealed class Rule
         if (!Regex.IsMatch(file, @"^[\p{L}\p{N}_+()\- .]{1,120}\.exe$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             || file.StartsWith('.') || file.StartsWith(' '))
             throw new InvalidDataException("Проверь имя приложения, например Discord.exe.");
-        if (file.Equals("ciadpi.exe", StringComparison.OrdinalIgnoreCase) || file.Equals("sing-box.exe", StringComparison.OrdinalIgnoreCase))
+        if (new[]{"ciadpi.exe","sing-box.exe","winws2.exe"}.Contains(file,StringComparer.OrdinalIgnoreCase))
             throw new InvalidDataException("Сетевые компоненты Moonlithe всегда подключаются напрямую.");
         return file;
     }
@@ -90,9 +90,31 @@ public sealed class Settings
     public bool AlternateDpi { get; set; }
     public bool StartHidden { get; set; }
 
-    public static Settings Factory() => new() { Rules = [
-        Rule.Create("YouTube", "youtube.com,youtu.be,googlevideo.com,ytimg.com,youtube-nocookie.com,youtubei.googleapis.com,yt3.ggpht.com,yt3.googleusercontent.com",Route.Dpi),
-        Rule.Create("Discord", "Discord.exe,discord.com,discord.gg,discordapp.com,discordapp.net,discord.media,discordcdn.com,discordstatus.com",Route.Dpi),
+    const string OldYouTube="youtube.com,youtu.be,googlevideo.com,ytimg.com,youtube-nocookie.com,youtubei.googleapis.com,yt3.ggpht.com,yt3.googleusercontent.com";
+    const string OldDiscord="Discord.exe,discord.com,discord.gg,discordapp.com,discordapp.net,discord.media,discordcdn.com,discordstatus.com";
+    internal const string YouTube=OldYouTube+",yt4.ggpht.com,jnn-pa.googleapis.com,wide-youtube.l.google.com,youtube-ui.l.google.com,youtubeembeddedplayer.googleapis.com,youtubekids.com,youtube.googleapis.com,yt-video-upload.l.google.com,ytimg.l.google.com";
+    internal const string Discord=OldDiscord+",dis.gd,discord-attachments-uploads-prd.storage.googleapis.com,discord.app,discord.co,discord.design,discord.dev,discord.gift,discord.gifts,discord.new,discord.store,discord.status,discord-activities.com,discordactivities.com,discordmerch.com,discordpartygames.com,discordsays.com,discordsez.com";
+
+    // Only expand unchanged 0.1 presets. Preserve the user's modes and separately assigned targets.
+    public int PresetVersion {get;set;}
+    internal void UpgradePresets()
+    {
+        if(PresetVersion>=2) return;
+        var owned=Rules.SelectMany(x=>x.Targets()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach(var r in Rules)
+        {
+            string current=string.Join(",",r.Targets());
+            string? updated=(r.Name,current) switch {
+                ("YouTube",OldYouTube)=>YouTube, ("Discord",OldDiscord)=>Discord, _=>null
+            };
+            if(updated!=null) r.Domains=[..r.Domains,..updated.Split(',').Where(owned.Add)];
+        }
+        PresetVersion=2;
+    }
+
+    public static Settings Factory() => new() { PresetVersion=2, Rules = [
+        Rule.Create("YouTube",YouTube,Route.Dpi),
+        Rule.Create("Discord",Discord,Route.Dpi),
         Rule.Create("Telegram", "Telegram.exe,telegram.org,t.me,telegram.me",Route.Direct),
         Rule.Create("Steam", "steam.exe,steamwebhelper.exe,steampowered.com,steamcommunity.com,steamstatic.com",Route.Direct),
         Rule.Create("Spotify", "Spotify.exe,spotify.com,scdn.co,spotifycdn.com",Route.Direct),
@@ -187,6 +209,7 @@ public static class Vault
         if (new FileInfo(path).Length>2_000_000) throw new InvalidDataException("Слишком большой файл настроек.");
         var s=JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? throw new InvalidDataException("Настройки повреждены.");
         s.Rules=s.Profile(false).Rules;
+        s.UpgradePresets();
         return s;
     }
     public static void Save(Settings s,string path)

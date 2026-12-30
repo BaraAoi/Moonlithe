@@ -13,9 +13,9 @@ internal static class Ui
     }
     internal static string Label(Route mode)=>mode switch {Route.Dpi=>"Анти-DPI",Route.Vpn=>"VPN",_=>"Напрямую"};
     internal static string Hint(Route mode)=>mode switch {
-        Route.Dpi=>"Локальный обход через ByeDPI для HTTP и HTTPS. Внешний IP сохраняется.",
+        Route.Dpi=>"Локальная обработка без смены IP. Для голоса Discord оставь в правиле Discord.exe и discord.com.",
         Route.Vpn=>"Через WireGuard. Без профиля это правило закроет доступ при включении.",
-        _=>"Прямое соединение. Без VPN и обработки ByeDPI."};
+        _=>"Прямое соединение без VPN и Анти-DPI."};
     internal static FrameworkElement Badge(string name)
     {
         var (bg,fg,data)=name switch{

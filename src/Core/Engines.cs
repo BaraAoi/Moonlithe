@@ -156,13 +156,15 @@ internal sealed class ManagedChild : IDisposable
         }
         catch {Dispose();throw;}
     }
-    public void Drain()
+    public void Drain(bool native=false)
     {
         void Line(object sender,DataReceivedEventArgs args)
         {
             if(args.Data is not string line) return;
-            if(line.Contains("sing-box started",StringComparison.OrdinalIgnoreCase)) Started.TrySetResult();
-            if(line.Contains("FATAL",StringComparison.OrdinalIgnoreCase)) Error=Engines.Brief(line);
+            if(line.Contains(native?"windivert initialized. capture is started.":"sing-box started",StringComparison.OrdinalIgnoreCase))
+                Started.TrySetResult();
+            if(line.Contains("FATAL",StringComparison.OrdinalIgnoreCase) || native && !Started.Task.IsCompleted && line.Length>0)
+                Error=Engines.Brief(Error+" "+line);
         }
         Process.ErrorDataReceived+=Line;Process.OutputDataReceived+=Line;
         Process.BeginErrorReadLine();Process.BeginOutputReadLine();

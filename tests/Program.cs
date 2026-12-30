@@ -25,7 +25,12 @@ internal static partial class Tests
     {
         try
         {
-            if(args.Contains("--render"))Render();
+            if(args is ["--network",var token,var id] && int.TryParse(id,out int pid))
+                return Session.Serve(token,pid).GetAwaiter().GetResult();
+            if(args.Contains("--services")) CheckServices().GetAwaiter().GetResult();
+            else if(args.Contains("--alt7-live")) Live().GetAwaiter().GetResult();
+            else if(args.Contains("--alt7-parse")) Alt7Parse().GetAwaiter().GetResult();
+            else if(args.Contains("--render"))Render();
             else
             {
                 if(!args.Contains("--network-only"))Policy();
