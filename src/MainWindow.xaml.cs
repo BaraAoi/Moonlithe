@@ -36,7 +36,7 @@ public partial class MainWindow : Window
             var menu=new Forms.ContextMenuStrip();
             menu.Items.Add("Открыть Moonlithe",null,(_,_)=>Dispatcher.InvokeAsync(Reveal));
             trayToggle=new Forms.ToolStripMenuItem("Включить правила",null,(_,_)=>Dispatcher.InvokeAsync(async ()=>{
-                if(busy||editingSubscription||Overlay.IsVisible)return;
+                if(busy||editingSubscription||Overlay.IsVisible||StrategyOverlay.IsVisible)return;
                 Reveal();await Toggle();
             }));
             menu.Items.Add(trayToggle);
@@ -72,6 +72,7 @@ public partial class MainWindow : Window
     void Refresh()
     {
         GlobalMode.Set(settings.Default);
+        RefreshStrategy();
         TrayOption.IsChecked=settings.CloseToTray;StartupOption.IsChecked=settings.StartHidden;AltOption.IsChecked=settings.AlternateDpi;
         Forget.Visibility=ShowIf(settings.Server!=null);
         if(settings.Server==null)
@@ -147,6 +148,7 @@ public partial class MainWindow : Window
                 var old=Vault.Read(Vault.DefaultPath);
                 settings.Rules=old.Rules;settings.Default=old.Default;settings.Server=old.Server;
                 settings.CloseToTray=old.CloseToTray;settings.AlternateDpi=old.AlternateDpi;settings.StartHidden=old.StartHidden;
+                settings.DpiStrategy=old.DpiStrategy;settings.VoiceStun=old.VoiceStun;
             }catch{notice="Изменения не сохранены. Проверь доступ к папке настроек.";}
         }
         Refresh();
@@ -321,7 +323,7 @@ public partial class MainWindow : Window
                 if(plan.Native)
                 {
                     using var files=new Zapret.Verified();
-                    checks.Add("✓  Проверены файлы ALT7 и правила доменов");
+                    checks.Add("✓  Проверены файлы zapret и правила доменов");
                 }
                 int port=plan.Proxy?Engines.FreePort():0;
                 if(plan.Tunnel)
@@ -355,7 +357,8 @@ public partial class MainWindow : Window
         settings.CloseToTray=TrayOption.IsChecked==true;
         settings.StartHidden=StartupOption.IsChecked==true;
         settings.AlternateDpi=AltOption.IsChecked==true;
-        Changed(sender==AltOption);
+        settings.VoiceStun=StunOption.IsChecked==true;
+        Changed(sender==AltOption || sender==StunOption);
     }
     void ExportClick(object sender,RoutedEventArgs e)
     {
@@ -407,9 +410,9 @@ public partial class MainWindow : Window
             if(stop)await session.Stop();
             else
             {
-                await session.Apply(plan);
-                if(plan.Vless!=null && subscription is {Automatic:true} s)
-                    notice=s.Choice;
+                notice=await ApplyWithSelection(plan);
+                if(session.Active && plan.Vless!=null && subscription is {Automatic:true} s)
+                    notice=notice==null?s.Choice:notice+"\n"+s.Choice;
             }
             external=Zapret.IsRunning(session.NativePid);
             dirty=false;
@@ -428,6 +431,12 @@ public partial class MainWindow : Window
     bool Confirm(string text)=>MessageBox.Show(this,text,"Moonlithe",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
     void KeyHandler(object sender,KeyEventArgs e)
     {
+        if(StrategyOverlay.IsVisible)
+        {
+            if(e.Key==Key.Escape)CloseStrategies(this,e);
+            return;
+        }
+        if(dpiCancel!=null && e.Key==Key.Escape){CancelSelection(this,e);return;}
         if(busy)return;
         if(Overlay.IsVisible)
         {

@@ -40,6 +40,8 @@ try {
     if ((Get-FileHash -LiteralPath $bundle).Hash -ne $zapretHash) {throw 'Unexpected zapret ZIP hash'}
     $read = [IO.Compression.ZipFile]::OpenRead($bundle)
     try {
+        # Read data from the SHA-256 pinned archive. Never invoke a batch file.
+        & ./tools/Build-Strategies.ps1 -Archive $read -OutputPath (Join-Path $PWD '.cache/strategies.json')
         $zapretFiles = foreach ($line in (Get-Content vendor/zapret.sha256)) {
             if ($line -cnotmatch '^([0-9A-F]{64})  ((bin|lua|lists)/[\w-]+\.(exe|sys|dll|lua|bin|txt))$') {throw 'Invalid zapret manifest entry'}
             $hash,$file = $Matches[1],$Matches[2]
@@ -68,10 +70,10 @@ try {
             if ($LASTEXITCODE) {throw 'Network tests failed'}
         }
     }
-    $dist = 'Release/Moonlithe-0.3.2'
+    $dist = 'Release/Moonlithe-0.4.0'
     dotnet publish src/Moonlithe.csproj -c Release --self-contained false -o $dist
     if ($LASTEXITCODE) { throw 'Publish failed' }
-    $zip = 'Release/Moonlithe-0.3.2-win-x64.zip'
+    $zip = 'Release/Moonlithe-0.4.0-win-x64.zip'
     # Package an explicit file list so a local config or .conf can never be distributed.
     $files = @('Moonlithe.exe','Moonlithe.dll','Moonlithe.deps.json','Moonlithe.runtimeconfig.json','README.md',
         'engine/sing-box.exe','engine/ciadpi.exe','engine/ByeDPI.LICENSE','engine/sing-box.LICENSE','engine/GPL-3.0.txt','engine/SOURCES.md',

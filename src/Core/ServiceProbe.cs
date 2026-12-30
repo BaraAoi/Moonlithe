@@ -1,66 +1,156 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.WebSockets;
+using System.Net.Sockets;
+using System.Security.Cryptography;
 
 namespace Moonlithe;
 
-internal sealed record ProbeResult(string Name,bool Success,string Detail)
+internal sealed record ProbeResult(string Name,bool Success,string Detail,int Milliseconds=0)
 {
-    public override string ToString()=>(Success?"✓  ":"×  ")+Name+"  ·  "+Detail;
+    public override string ToString()=>(Success?"✓  ":"×  ")+Name+"  ·  "+Detail+(Success?$"  ·  {Milliseconds} мс":"");
 }
 
-// Run only at the user's request. No Discord credentials, browser cookies, or stored results.
+internal sealed record ServiceTest(string Name,string Address,string Format,bool Extra=false)
+{
+    internal Uri Uri {get;}=new(Address);
+    internal bool Discord=>Format=="stun" || Name.StartsWith("Discord",StringComparison.Ordinal);
+}
+
+// Probes use fixed public endpoints. No Discord credentials, browser cookies,
+// user-supplied URLs, redirects or connection reuse across strategies.
 internal static class ServiceProbe
 {
-    internal static async Task<ProbeResult[]> Run()
+    static readonly ServiceTest[] All=[
+        new("Discord · обновление","https://updates.discord.com/distributions/app/manifests/latest?channel=stable&platform=win&arch=x64","updates",true),
+        new("Discord · API","https://discord.com/api/v10/gateway","gateway"),
+        new("Discord · подключение","wss://gateway.discord.gg/?v=10&encoding=json","socket",true),
+        new("UDP · STUN Google","udp://stun.l.google.com:19302","stun"),
+        new("YouTube · главная","https://www.youtube.com/","page"),
+        new("YouTube · сеть","https://www.youtube.com/generate_204","204",true),
+        new("YouTube · превью","https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg","image"),
+        new("YouTube · Google Video","https://redirector.googlevideo.com/","redirector")
+    ];
+
+    internal static ServiceTest[] ForProfile(Profile p)
+    {
+        if(p.AlternateDpi || p.DpiStrategy!=Strategies.Auto)return [];
+        // HTTP probes follow explicit domain rules. The UDP check exercises
+        // the optional STUN filter, only on the ordinary direct route.
+        var domains=p.Domains().ToArray();
+        bool voice=p.VoiceStun && p.Rules.Any(r=>r.Mode==Route.Dpi && r.Domains.Contains("discord.com")
+            && r.Apps.Contains("Discord.exe",StringComparer.OrdinalIgnoreCase));
+        return All.Where(t=>t.Format=="stun"
+            ? voice && p.Preview(t.Uri.Host,"Moonlithe.exe").Mode==Route.Direct
+            : domains.FirstOrDefault(x=>t.Uri.Host==x.Domain ||
+            t.Uri.Host.EndsWith("."+x.Domain,StringComparison.Ordinal)).Rule?.Mode==Route.Dpi).ToArray();
+    }
+
+    internal static Task<ProbeResult[]> Run()=>Run(All,TimeSpan.FromSeconds(10),CancellationToken.None);
+
+    internal static async Task<ProbeResult[]> Run(ServiceTest[] tests,TimeSpan budget,CancellationToken cancel)
     {
         using var client=new HttpClient(new HttpClientHandler {UseCookies=false,AllowAutoRedirect=false,UseProxy=false});
-        client.MaxResponseContentBufferSize=1024*256;
-        async Task<ProbeResult> Probe(string name,Func<CancellationToken,Task<string>> test)
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        timeout.CancelAfter(budget);
+        async Task<ProbeResult> Probe(ServiceTest test)
         {
-            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            try {return new(name,true,await test(timeout.Token));}
-            catch(OperationCanceledException){return new(name,false,"нет ответа за 10 с");}
-            catch(Exception e){return new(name,false,Engines.Brief(e.GetBaseException().Message));}
-        }
-        Task<ProbeResult> Http(string name,string url,HttpStatusCode code,string? format=null)=>Probe(name,async token=>
-        {
-            using var response=await client.GetAsync(url,token);
-            if(response.StatusCode!=code)throw new IOException("HTTP "+(int)response.StatusCode);
-            if(format=="image" && response.Content.Headers.ContentType?.MediaType!="image/jpeg")
-                throw new IOException("Вместо картинки получен другой ответ");
-            if(format=="gateway" || format=="updates")
+            var timer=Stopwatch.StartNew();
+            try
             {
-                using var data=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
-                if(data.RootElement.ValueKind!=JsonValueKind.Object || format=="gateway" &&
-                    data.RootElement.GetProperty("url").GetString()?.StartsWith("wss://gateway.discord.gg")!=true)
-                    throw new IOException("Неожиданный ответ Discord");
-            }
-            return "HTTP "+(int)response.StatusCode;
-        });
-        return await Task.WhenAll(
-            Http("Discord · обновление","https://updates.discord.com/distributions/app/manifests/latest?channel=stable&platform=win&arch=x64",HttpStatusCode.OK,"updates"),
-            Http("Discord · API","https://discord.com/api/v10/gateway",HttpStatusCode.OK,"gateway"),
-            Probe("Discord · подключение",async token=>{
-                using var socket=new ClientWebSocket();
-                socket.Options.Proxy=null;
-                await socket.ConnectAsync(new Uri("wss://gateway.discord.gg/?v=10&encoding=json"),token);
-                var buffer=new byte[8192];
-                int offset=0;
-                while(offset<buffer.Length)
+                string detail=test.Format switch
                 {
-                    var r=await socket.ReceiveAsync(buffer.AsMemory(offset),token);
-                    if(r.MessageType!=WebSocketMessageType.Text)break;
-                    offset+=r.Count;
-                    if(!r.EndOfMessage)continue;
-                    using var data=JsonDocument.Parse(buffer.AsMemory(0,offset));
-                    if(data.RootElement.GetProperty("op").GetInt32()!=10)break;
-                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure,null,token);
-                    return "WebSocket HELLO";
-                }
-                throw new IOException("Нет приветствия шлюза");
-            }),
-            Http("YouTube · сеть","https://www.youtube.com/generate_204",HttpStatusCode.NoContent),
-            Http("YouTube · превью","https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg",HttpStatusCode.OK,"image"));
+                    "socket"=>await SocketHello(test.Uri,timeout.Token),
+                    "stun"=>await Stun(test.Uri,timeout.Token),
+                    _=>await Http(client,test,timeout.Token)
+                };
+                return new(test.Name,true,detail,(int)timer.ElapsedMilliseconds);
+            }
+            catch(OperationCanceledException) when(!cancel.IsCancellationRequested)
+            {return new(test.Name,false,$"нет ответа за {budget.TotalSeconds:0.#} с");}
+            catch(Exception e) when(!cancel.IsCancellationRequested)
+            {return new(test.Name,false,Engines.Brief(e.GetBaseException().Message));}
+        }
+        var result=await Task.WhenAll(tests.Select(Probe));
+        cancel.ThrowIfCancellationRequested();
+        return result;
+    }
+
+    // RFC 8489 Binding Request. Check the transaction ID. Never read or log
+    // the mapped address. This is a UDP path check, not a Discord call.
+    static async Task<string> Stun(Uri uri,CancellationToken token)
+    {
+        var addresses=await Dns.GetHostAddressesAsync(uri.Host,AddressFamily.InterNetwork,token);
+        var server=addresses.FirstOrDefault(PublicTarget.Allowed)??throw new IOException("Нет публичного адреса STUN");
+        using var udp=new UdpClient(AddressFamily.InterNetwork);
+        udp.Connect(server,uri.Port);
+        byte[] request=new byte[20];
+        request[1]=1;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(request.AsSpan(4),0x2112A442);
+        RandomNumberGenerator.Fill(request.AsSpan(8));
+        await udp.SendAsync(request,token);
+        var receiving=udp.ReceiveAsync(token).AsTask();
+        // One retransmission with the same ID in case the first UDP packet was lost.
+        if(await Task.WhenAny(receiving,Task.Delay(500,token))!=receiving && !token.IsCancellationRequested)
+            await udp.SendAsync(request,token);
+        var reply=await receiving;
+        if(!StunReply(request,reply.Buffer))throw new IOException("Нет подтверждения STUN");
+        return "UDP 19302";
+    }
+
+    internal static bool StunReply(byte[] request,byte[] reply)=>request.Length==20 && reply.Length>=20
+        && reply[0]==1 && reply[1]==1 && reply.Length%4==0 && (reply[2]*256+reply[3])==reply.Length-20
+        && request.AsSpan(4).SequenceEqual(reply.AsSpan(4,16));
+
+    static async Task<string> Http(HttpClient client,ServiceTest test,CancellationToken token)
+    {
+        using var response=await client.GetAsync(test.Uri,HttpCompletionOption.ResponseHeadersRead,token);
+        int code=(int)response.StatusCode;
+        var type=response.Content.Headers.ContentType?.MediaType;
+        // The root of the video redirector is not a video URL. An authenticated
+        // HTTPS 404 there proves reachability only. Never follow it to a CDN.
+        if(test.Format=="redirector" && code is 200 or 204 or 301 or 302 or 404)
+            return "HTTPS доступен";
+        if(code!=(test.Format=="204"?204:200))throw new IOException("HTTP "+code);
+        if(test.Format=="image" && type!="image/jpeg")throw new IOException("Вместо картинки получен другой ответ");
+        if(test.Format=="page")
+        {
+            if(type!="text/html")throw new IOException("Нет страницы YouTube");
+            using var stream=await response.Content.ReadAsStreamAsync(token);
+            byte[] buf=new byte[16384];
+            int count=await stream.ReadAtLeastAsync(buf,buf.Length,throwOnEndOfStream:false,cancellationToken:token);
+            if(!Encoding.UTF8.GetString(buf,0,count).Contains("youtube",StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Не удалось распознать главную страницу");
+        }
+        if(test.Format is "gateway" or "updates")
+        {
+            await response.Content.LoadIntoBufferAsync(256*1024,token);
+            using var data=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+            if(data.RootElement.ValueKind!=JsonValueKind.Object || test.Format=="gateway" &&
+                data.RootElement.GetProperty("url").GetString()?.StartsWith("wss://gateway.discord.gg")!=true)
+                throw new IOException("Неожиданный ответ Discord");
+        }
+        return "HTTP "+code;
+    }
+
+    static async Task<string> SocketHello(Uri uri,CancellationToken token)
+    {
+        using var socket=new ClientWebSocket();
+        socket.Options.Proxy=null;
+        await socket.ConnectAsync(uri,token);
+        var buffer=new byte[8192];
+        int offset=0;
+        while(offset<buffer.Length)
+        {
+            var r=await socket.ReceiveAsync(buffer.AsMemory(offset),token);
+            if(r.MessageType!=WebSocketMessageType.Text)break;
+            offset+=r.Count;
+            if(!r.EndOfMessage)continue;
+            using var data=JsonDocument.Parse(buffer.AsMemory(0,offset));
+            if(data.RootElement.GetProperty("op").GetInt32()!=10)break;
+            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure,null,token);
+            return "WebSocket HELLO";
+        }
+        throw new IOException("Нет приветствия шлюза");
     }
 }

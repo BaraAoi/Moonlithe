@@ -74,6 +74,25 @@ internal static partial class Tests
         }
         Snap("compact",896,586);
         w.ShowPage(1);Snap("server");w.ShowPage(2);Snap("check");w.ShowPage(3);Snap("settings");
+        w.StrategyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Snap("strategies",896,586);
+        Check(w.StrategyList.Children.Count==24 && w.StrategyOverlay.Visibility==Visibility.Visible,"all manual strategies");
+        FindButton(w.StrategyList,"ALT12")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(state.DpiStrategy=="ALT12" && w.StrategyOverlay.Visibility==Visibility.Collapsed,"manual strategy persists in model");
+        w.StrategyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        w.AutomaticDpi.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(state.DpiStrategy==Strategies.Auto && w.ShellContent.IsEnabled,"back to automatic strategy mode");
+        w.ShowPage(0);
+        var probes=ServiceProbe.ForProfile(state.Profile());
+        var sample=new DpiSample("ALT7",probes,probes.Select(t=>new ProbeResult(t.Name,true,"OK",154)).ToArray());
+        w.DpiOverlay.Visibility=Visibility.Visible;
+        w.DpiHint.Text="Discord и YouTube   ·   Сначала доступность, затем время ответа. Проверка может занять больше минуты.";
+        w.SelectionProgress("GENERAL",1,24,false,sample);
+        Snap("dpi",896,586);
+        w.DpiOverlay.Visibility=Visibility.Collapsed;
+        w.ShowPage(2);
+        w.ShowSelection(new DpiSelection(sample,[sample],[sample]),false);
+        Snap("result");
         var editor=new SubscriptionWindow(null,(Demo() with {Automatic=true}).WithPing(DemoPings()),true);
         root=(FrameworkElement)editor.Content;
         Snap("subscriptions",896,768);

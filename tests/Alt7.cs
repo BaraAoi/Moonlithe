@@ -22,9 +22,12 @@ internal static partial class Tests
     {
         foreach(var (name,p) in Variants())
         {
-            var plan=EnginePlan.Create(p);
-            await Zapret.Validate(plan);
-            Check(true,"winws2 loaded Lua and all profiles (interception off): "+name);
+            foreach(var strategy in Strategies.Names)
+            {
+                p.DpiStrategy=strategy;
+                await Zapret.Validate(EnginePlan.Create(p));
+                Check(true,"winws2 loaded Lua (interception off): "+name+" "+strategy);
+            }
         }
     }
 
@@ -66,7 +69,7 @@ internal static partial class Tests
             bool discord=name!="YouTube",youtube=name!="Discord";
             Check(plan.Native && plan.Tunnel==(name=="Mixed") && plan.Proxy==plan.Tunnel,"engine selection "+name);
             Check(args.Contains("--name=DiscordVoice")==discord && args[1].Contains("50000-50100")==discord,"voice only when selected "+name);
-            Check(!args.Any(a=>a.Contains("stun")) && args.Contains("--payload=discord_ip_discovery")==discord,"preserve unrelated WebRTC "+name);
+            Check(args.Contains("--filter-l7=discord,stun")==discord && args.Contains("--payload=discord_ip_discovery,stun")==discord,"Discord discovery and STUN "+name);
             Check(args.Contains("--name=DiscordMedia")==discord && args.Any(x=>x.Contains("stable.dl2.discordapp.net"))==discord,"media and updates "+name);
             Check(args.Contains("--name=GooglevideoWS")==youtube && args.Contains("--wf-tcp-empty=1")==youtube,"YouTube WS "+name);
             Check(!args.Any(x=>x.Contains("Telegram")||x.Contains("steam")||x.Contains("chatgpt")),"other targets omitted "+name);

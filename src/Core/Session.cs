@@ -31,6 +31,7 @@ internal sealed class Session : IDisposable
     {
         if(!Guid.TryParseExact(token,"N",out _))return 1;
         ManagedChild? engine=null, native=null;
+        Profile? current=null;
         async Task Shutdown()
         {
             native?.Dispose();native=null;
@@ -57,6 +58,20 @@ internal sealed class Session : IDisposable
                 if(line.Length>1500000)return 5;
                 try
                 {
+                    // Reuse the authenticated worker and the existing tunnel during
+                    // selection. Only the name of a built-in strategy may change.
+                    if(line.StartsWith("strategy ",StringComparison.Ordinal))
+                    {
+                        if(current==null || native==null)throw new InvalidOperationException("Нет активного zapret.");
+                        current.DpiStrategy=Strategies.Get(line[9..]).Name;
+                        var candidate=EnginePlan.Create(current);
+                        if(!candidate.Native || candidate.Tunnel!=(engine!=null))throw new InvalidOperationException("Проверь правила.");
+                        if(Zapret.IsRunning(native.Process.Id))throw new InvalidOperationException(Zapret.Conflict);
+                        native.Dispose();native=null;
+                        native=await Zapret.Start(candidate);
+                        await output.WriteLineAsync("ok "+native.Process.Id);
+                        continue;
+                    }
                     var r=JsonSerializer.Deserialize<Request>(line) ?? throw new InvalidDataException("Пустой профиль.");
                     var plan=EnginePlan.Create(r.Plan);
                     if(plan.Tunnel)TunnelGuard.EnsureAvailable();
@@ -64,8 +79,9 @@ internal sealed class Session : IDisposable
                     if(json!=null)await Engines.Check(json);
                     if(plan.Native && Zapret.IsRunning(native?.Process.Id??0))throw new InvalidOperationException(Zapret.Conflict);
                     await Shutdown();
-                    if(plan.Native)native=await Zapret.Start(plan);
                     if(json!=null)engine=await Engines.StartCore(json);
+                    if(plan.Native)native=await Zapret.Start(plan);
+                    current=r.Plan;
                     await output.WriteLineAsync("ok "+(native?.Process.Id??0));
                 }
                 catch(Exception e)
@@ -117,12 +133,7 @@ internal sealed class Session : IDisposable
         {
             if(worker==null)await ConnectWorker();
             if(rotate) replacement=await Task.Run(()=>Engines.StartProxy(nextPort,p.AlternateDpi));
-            await writer!.WriteLineAsync(JsonSerializer.Serialize(new Request(p,nextPort))).WaitAsync(TimeSpan.FromSeconds(8));
-            var status=await reader!.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(40));
-            if(status==null || !status.StartsWith("ok ") || !int.TryParse(status[3..],out var pid) || plan.Native!=(pid>0))
-                throw new InvalidOperationException(status?.Replace("error ","")??"Сетевой процесс завершился.");
-            NativePid=pid;
-            Label=plan.Label;
+            await Exchange(JsonSerializer.Serialize(new Request(p,nextPort)),plan);
             if(!need||rotate){proxy?.Dispose();proxy=replacement;replacement=null;}
             port=nextPort;
             alternate=p.AlternateDpi;
@@ -134,6 +145,24 @@ internal sealed class Session : IDisposable
             await Stop();throw;
         }
     }
+
+    async Task Exchange(string message,EnginePlan plan)
+    {
+        await writer!.WriteLineAsync(message).WaitAsync(TimeSpan.FromSeconds(8));
+        var status=await reader!.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(60));
+        if(status==null || !status.StartsWith("ok ") || !int.TryParse(status[3..],out var pid) || plan.Native!=(pid>0))
+            throw new InvalidOperationException(status?.Replace("error ","")??"Сетевой процесс завершился.");
+        NativePid=pid;
+        Label=plan.Label;
+    }
+
+    internal async Task SwitchStrategy(Profile source,string name)
+    {
+        if(!Healthy || NativePid==0)throw new InvalidOperationException("Сетевой процесс остановился.");
+        source.DpiStrategy=Strategies.Get(name).Name;
+        await Exchange("strategy "+source.DpiStrategy,EnginePlan.Create(source));
+    }
+
     public async Task Stop()
     {
         Active=false;

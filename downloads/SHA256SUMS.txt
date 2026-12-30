@@ -1,1 +1,1 @@
-d454e029bee16ab6a77d168dce92dc28e6a094f783e14bacd38a0699c0843909  Moonlithe-0.3.2-win-x64.zip
+b0fbac93ea3bf2761ed58e4a6dd4d3f336945ca26dfc84e3a86da32fbcaa3592  Moonlithe-0.4.0-win-x64.zip

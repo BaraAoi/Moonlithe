@@ -5,7 +5,7 @@ namespace Moonlithe;
 
 internal static class Program
 {
-    static int ShowSubscriptions(bool otherVersion=false)
+    static int ShowSubscriptions()
     {
         using var editor=new Mutex(true,SubscriptionStore.EditorLock,out bool available);
         using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Moonlithe.ShowSubscriptions",out bool created);
@@ -18,7 +18,6 @@ internal static class Program
         }
         var manager=new App();manager.InitializeComponent();
         var dialog=new SubscriptionWindow();
-        if(otherVersion)dialog.Result.Text="Другая версия Moonlithe уже работает. Здесь доступна подписка. Для запуска нового главного окна выйди из старой версии через трей.";
         var waiter=ThreadPool.RegisterWaitForSingleObject(show,(_,_)=>dialog.Dispatcher.BeginInvoke(()=>{
             if(dialog.WindowState==WindowState.Minimized)dialog.WindowState=WindowState.Normal;
             dialog.Activate();
@@ -38,11 +37,16 @@ internal static class Program
         using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Moonlithe.Show");
         if(!first)
         {
-            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.HasSubscriptions",out var _))
-                return ShowSubscriptions(true);
+            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.HasStrategySelection",out var _))
+            {
+                MessageBox.Show("Запущена предыдущая версия Moonlithe. Для перехода на 0.4.0 выбери «Выйти» в меню значка старой версии в трее и снова запусти этот файл. При выходе старые правила отключатся.",
+                    "Moonlithe 0.4.0",MessageBoxButton.OK,MessageBoxImage.Information);
+                return 0;
+            }
             show.Set();return 0;
         }
         using var capable=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasSubscriptions");
+        using var strategies=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasStrategySelection");
         try
         {
             var app=new App();app.InitializeComponent();

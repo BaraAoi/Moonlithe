@@ -89,6 +89,8 @@ public sealed class Settings
     public bool CloseToTray { get; set; } = true;
     public bool AlternateDpi { get; set; }
     public bool StartHidden { get; set; }
+    public string DpiStrategy {get;set;} = Strategies.Auto;
+    public bool VoiceStun {get;set;} = true;
 
     const string OldYouTube="youtube.com,youtu.be,googlevideo.com,ytimg.com,youtube-nocookie.com,youtubei.googleapis.com,yt3.ggpht.com,yt3.googleusercontent.com";
     const string OldDiscord="Discord.exe,discord.com,discord.gg,discordapp.com,discordapp.net,discord.media,discordcdn.com,discordstatus.com";
@@ -123,12 +125,15 @@ public sealed class Settings
 
     public Profile Profile(bool includeKeys = true) => new Profile {
         Default = Default, Rules = Rules.ToList(), AlternateDpi = AlternateDpi,
+        DpiStrategy=DpiStrategy, VoiceStun=VoiceStun,
         Vpn = includeKeys && Server is not null ? Vault.Open(Server) : null
     }.Validated();
 }
 
 public sealed class Profile
 {
+    public string DpiStrategy {get;set;} = Strategies.Auto;
+    public bool VoiceStun {get;set;} = true;
     public Route Default { get; set; }
     public List<Rule> Rules { get; set; } = [];
     public bool AlternateDpi { get; set; }
@@ -137,6 +142,7 @@ public sealed class Profile
     public bool Uses(Route mode) => Default==mode || Rules.Any(x => x.Mode==mode);
     public Profile Validated()
     {
+        Strategies.Get(DpiStrategy);
         if (!Enum.IsDefined(Default) || Rules.Count>256) throw new InvalidDataException("Допустимо до 256 правил.");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var map = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);

@@ -2,12 +2,12 @@ namespace Moonlithe;
 
 // Keep the local domain filters independent of the TUN. Only the worker converts
 // these typed, revalidated rules into the command line of the privileged child.
-internal sealed record EnginePlan(Profile Tun, string[] NativeArgs)
+internal sealed record EnginePlan(Profile Tun, string[] NativeArgs, string? StrategyName=null)
 {
     internal bool Native => NativeArgs.Length!=0;
     internal bool Proxy => Tun.Uses(Route.Dpi);
     internal bool Tunnel => Proxy || Tun.Uses(Route.Vpn);
-    internal string Label => string.Join(" + ",new[]{Native?"ALT7":null,Proxy?"ByeDPI":null,
+    internal string Label => string.Join(" + ",new[]{StrategyName,Proxy?"ByeDPI":null,
         Tun.Uses(Route.Vpn)?Tun.Vless!=null?"VLESS":Tun.Vpn!=null?"WireGuard":"VPN заблокирован":null}.OfType<string>());
 
     internal static EnginePlan Create(Profile source)
@@ -36,19 +36,20 @@ internal sealed record EnginePlan(Profile Tun, string[] NativeArgs)
             }
         }
         if(listed.Count==0)return new(source,[]);
-        var args=Alt7Arguments(source,listed,voice);
-        if(args.Sum(s=>s.Length+3)>30000)throw new InvalidDataException("Список доменов слишком длинный для ALT7. Сократи его или выбери ByeDPI в настройках.");
-        return new(tun.Validated(),args);
+        var strategy=Strategies.Get(source.DpiStrategy);
+        var args=Arguments(source,listed,voice,strategy);
+        if(args.Sum(s=>s.Length+3)>30000)throw new InvalidDataException("Список доменов слишком длинный для zapret. Сократи его или выбери ByeDPI в настройках.");
+        return new(tun.Validated(),args,strategy.Name);
     }
 
-    // Adapted from Flowseal general (ALT7), release 2.0.0, YouTube WS mode ws-disorder.
+    // Flowseal 2.0.0. Keep YouTube WS on the baseline and the previously shipped
+    // ALT7. On the other strategies let the actual Google Video/TLS actions run.
     // No blanket IP/game profile. Include only requested domains, and make exceptions
     // for more specific direct / VPN rules, including re-enabled grandchildren.
-    static string[] Alt7Arguments(Profile p,List<string> selected,bool voice)
+    static string[] Arguments(Profile p,List<string> selected,bool voice,Strategy s)
     {
         const string voicePorts="19294-19344,50000-50100";
         const string mediaPorts="2053,2083,2087,2096,8443";
-        const string split="--lua-desync=multisplit:pos=2,sld+2,midsld+2,endhost-3:seqovl=600:seqovl_pattern=tls_google3";
         const string tls="--payload=tls_client_hello";
         static bool Within(string d,string suffix)=>d==suffix || d.EndsWith("."+suffix,StringComparison.Ordinal);
         bool Included(string d)=>selected.Any(s=>Within(d,s)) && p.Preview(d,"").Mode==Route.Dpi;
@@ -58,10 +59,13 @@ internal sealed record EnginePlan(Profile Tun, string[] NativeArgs)
         if(Included("discord.media"))media=["discord.media"];
         var youtube=selected.Where(d=>google.Any(g=>Within(d,g))).ToList();
         if(Included(update))youtube.Add(update);
-        bool ws=Included("googlevideo.com");
-        var other=selected.Except(youtube).ToArray();
+        bool ws=Included("googlevideo.com") && s.Name is "GENERAL" or Strategies.Initial;
+        var video=youtube.Where(d=>Within(d,"googlevideo.com")).ToArray();
+        var other=s.Youtube==null?selected.ToArray():selected.Except(youtube).ToArray();
         List<string> args=["--wf-tcp-out=80,443"+(media.Length==0?"":","+mediaPorts),
             "--wf-udp-out=443"+(voice?","+voicePorts:"")];
+        if(s.Zero!=null)args.Add("--blob=zero4:"+s.Zero);
+        if(s.Name=="ALT5")args.AddRange(["--ipcache-hostname=1","--ipcache-lifetime=86400"]);
         if(ws)args.AddRange(["--wf-tcp-empty=1","--ipcache-hostname=1",
             "--lua-init=@..\\lua\\wssize-compensate.lua","--lua-init=@..\\lua\\wssize-retry.lua"]);
         args.AddRange(["--lua-init=@..\\lua\\blobs.lua","--lua-init=@..\\lua\\zapret-lib.lua",
@@ -83,15 +87,14 @@ internal sealed record EnginePlan(Profile Tun, string[] NativeArgs)
         if(ws)Add("GooglevideoWS","--filter-tcp=443",["googlevideo.com"],"--payload=all","--in-range=-s1",
             "--lua-desync=wssize_first_retry","--lua-desync=wssize_compensate","--in-range=x",
             "--lua-desync=wssize:wsize=1:scale=1",tls,"--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero");
-        Add("DomainQUIC","--filter-udp=443",selected,"--payload=quic_initial",
-            "--lua-desync=fake:blob=quic_google:repeats=6","--lua-desync=quic_upgrade");
-        // Generic STUN can use these ports too. Only touch Discord IP discovery.
-        if(voice)args.AddRange(["--name=DiscordVoice","--filter-udp="+voicePorts,"--filter-l7=discord",
-            "--ipset-exclude=..\\lists\\ipset-exclude.txt","--payload=discord_ip_discovery",
-            "--lua-desync=fake:blob=ACTIVE_DISCORD:repeats=6","--new"]);
-        Add("DiscordMedia","--filter-tcp="+mediaPorts,media,tls,split);
-        Add("Youtube","--filter-tcp=443",youtube,tls,split+":ip_id=zero");
-        Add("DomainTLS","--filter-tcp=80,443",other,"--payload=tls_client_hello,http_req",split);
+        Add("DomainQUIC","--filter-udp=443",selected,s.DomainQuic);
+        if(voice)args.AddRange(["--name=DiscordVoice","--filter-udp="+voicePorts,
+            p.VoiceStun?"--filter-l7=discord,stun":"--filter-l7=discord",
+            "--ipset-exclude=..\\lists\\ipset-exclude.txt",..s.Voice(p.VoiceStun),"--new"]);
+        Add("DiscordMedia","--filter-tcp="+mediaPorts,media,s.DiscordMedia??s.DomainTLS);
+        if(s.Googlevideo!=null)Add("Googlevideo","--filter-tcp=443",video,s.Googlevideo);
+        if(s.Youtube!=null)Add("Youtube","--filter-tcp=443",youtube,s.Youtube);
+        Add("DomainTLS","--filter-tcp=80,443",other,s.DomainTLS);
         args.RemoveAt(args.Count-1); // no empty trailing profile
         return args.ToArray();
     }

@@ -18,7 +18,7 @@ src/*_wpftmp.csproj
 *.pub
 *.kdbx
 vendor/zapret/
-!downloads/Moonlithe-0.3.2-win-x64.zip
+!downloads/Moonlithe-0.4.0-win-x64.zip
 *.dpapi
 *vpn.txt
 *VPN.txt

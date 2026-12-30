@@ -18,7 +18,7 @@
      <Button Content="&#xE8BB;" Style="{StaticResource IconButton}" ToolTip="Закрыть" Click="DoneClick"/>
     </StackPanel>
     <Image Source="Moonlithe.ico" Width="24" Height="24" Margin="0,0,10,0"/>
-    <TextBlock Text="Moonlithe  0.3.2" FontSize="16" FontWeight="SemiBold"/>
+    <TextBlock Text="Moonlithe  0.4.0" FontSize="16" FontWeight="SemiBold"/>
     <TextBlock Text=" / " Margin="9,0" Foreground="{StaticResource Muted}"/>
     <TextBlock Text="Подписка VPN" Foreground="{StaticResource Muted}"/>
     <TextBlock x:Name="Guard" HorizontalAlignment="Right" Foreground="{StaticResource Mint}" FontSize="12" Margin="12,0,20,0"/>

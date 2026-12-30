@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Net.NetworkInformation;
 
 namespace Moonlithe;
 
@@ -44,13 +45,22 @@ internal static class Zapret
 
     static ManagedChild Launch(EnginePlan plan,bool check)
     {
-        if(!plan.Native)throw new InvalidOperationException("Нет правил ALT7.");
+        if(!plan.Native)throw new InvalidOperationException("Нет правил zapret.");
         var bin=Path.Combine(Root,"bin");
         var si=new ProcessStartInfo(Path.Combine(bin,"winws2.exe")){
             WorkingDirectory=bin,UseShellExecute=false,CreateNoWindow=true,
             RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true,
             StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
         if(check)si.ArgumentList.Add("--intercept=0");
+        if(plan.Tunnel)
+        {
+            // A direct connection relayed by sing-box passes through the virtual
+            // adapter and the physical adapter. Only handle the latter.
+            int index=check?123:NetworkInterface.GetAllNetworkInterfaces()
+                .FirstOrDefault(n=>n.Name=="Moonlithe" && n.OperationalStatus==OperationalStatus.Up)
+                ?.GetIPProperties().GetIPv4Properties()?.Index??0;
+            si.ArgumentList.Add(TunnelExclusion(index));
+        }
         foreach(string arg in plan.NativeArgs)si.ArgumentList.Add(arg);
         var child=new ManagedChild(Process.Start(si) ?? throw new InvalidOperationException("Не запущен winws2."));
         try
@@ -62,12 +72,16 @@ internal static class Zapret
         catch{child.Dispose();throw;}
     }
 
+    internal static string TunnelExclusion(int index)=>index>0
+        ? "--wf-raw-filter=ifIdx!="+index.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        : throw new InvalidOperationException("Не найден сетевой адаптер Moonlithe для разделения трафика.");
+
     internal static async Task Validate(EnginePlan plan)
     {
         using var locked=new Verified();
         using var child=Launch(plan,true);
         await child.Process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
-        if(child.Process.ExitCode!=0)throw new InvalidDataException("Ошибка настройки ALT7. "+child.Error);
+        if(child.Process.ExitCode!=0)throw new InvalidDataException("Ошибка настройки "+plan.StrategyName+". "+child.Error);
     }
 
     internal static async Task<ManagedChild> Start(EnginePlan plan)
@@ -79,9 +93,9 @@ internal static class Zapret
         {
             var exit=child.Process.WaitForExitAsync();
             var ready=await Task.WhenAny(child.Started.Task,exit,Task.Delay(16000));
-            if(ready==child.Started.Task)await Task.WhenAny(exit,Task.Delay(450));
+            if(ready==child.Started.Task)await Task.WhenAny(exit,Task.Delay(150));
             if(ready!=child.Started.Task || child.Exited)
-                throw new InvalidOperationException("ALT7 не запущен. "+
+                throw new InvalidOperationException("Не удалось запустить "+plan.StrategyName+". "+
                     (child.Error.Length==0?"Проверь доступ к WinDivert и наличие другого zapret.":child.Error));
             return child;
         }
