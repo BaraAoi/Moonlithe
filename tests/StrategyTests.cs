@@ -122,7 +122,9 @@ internal static partial class Tests
         Check(result.Trials.All(r=>r.Tests.Length==5) && result.Confirmations.All(r=>r.Tests.Length==8),"full verification for finalists");
         Task<ProbeResult[]> NoService(ServiceTest[] targets,TimeSpan timeout,CancellationToken token)
             =>Task.FromResult(targets.Select(t=>new ProbeResult(t.Name,t.Format=="image","",1)).ToArray());
-        var failed=await DpiSelection.Run(all,Activate,NoService,(_,_,_,_,_)=>{},CancellationToken.None);
+        var shortRun=await DpiSelection.Run(all,Activate,Measure,(_,_,_,_,_)=>{},CancellationToken.None,result.Preferred);
+        Check(shortRun.Trials.Length==0 && shortRun.Confirmations.Length==3 && shortRun.Winner.Strategy=="ALT7","priority strategies skip full sweep");
+        var failed=await DpiSelection.Run(all,Activate,NoService,(_,_,_,_,_)=>{},CancellationToken.None,result.Preferred);
         Check(failed.Winner.Services==0 && failed.Trials.Length==24,"thumbnail alone cannot approve a strategy, report retained");
         using var cts=new CancellationTokenSource();
         changes.Clear();

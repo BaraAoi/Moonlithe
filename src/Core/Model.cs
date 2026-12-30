@@ -96,6 +96,8 @@ public sealed class Rule
 
 public sealed class Settings
 {
+    public string PriorityKey {get;set;}="";
+    public string[] PriorityStrategies {get;set;}=[];
     public List<Rule> Rules { get; set; } = [];
     public Route Default { get; set; } = Route.Direct;
     public string? Server { get; set; } // DPAPI CurrentUser only

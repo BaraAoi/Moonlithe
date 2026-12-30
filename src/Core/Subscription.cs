@@ -64,7 +64,15 @@ internal sealed record Subscription
         }
         if(position<0 && !old.Automatic)
             throw new InvalidDataException("Выбранный сервер исчез из списка. Оставил предыдущий профиль. Для замены импортируй список заново.");
-        return this with {Source=old.Source,Index=Math.Max(0,position),Automatic=old.Automatic,Active=old.Active,
+        PingReport? prior=null;
+        if(old.Ping is {Best:not null} measured)
+        {
+            var known=old.Nodes.Select((node,i)=>(node.SelectionKey,ms:measured.Ms[i]))
+                .GroupBy(x=>x.SelectionKey).Where(g=>g.Count()==1).ToDictionary(g=>g.Key,g=>g.Single().ms);
+            var values=Nodes.Select(n=>known.GetValueOrDefault(n.SelectionKey)).ToArray();
+            if(values.Any(v=>v>0))prior=measured with {Recheck=true,Ms=values};
+        }
+        return this with {Source=old.Source,Index=Math.Max(0,position),Automatic=old.Automatic,Active=old.Active,Ping=prior,
             Refresh=old.Refresh,SendDeviceId=old.SendDeviceId};
     }
 
@@ -119,7 +127,7 @@ internal static class SubscriptionClient
         using var client=new HttpClient(testHandler??Transport()){Timeout=TimeSpan.FromSeconds(18),
             MaxResponseContentBufferSize=SubscriptionParser.MaxBytes};
         using var request=new HttpRequestMessage(HttpMethod.Get,uri);
-        request.Headers.UserAgent.ParseAdd("Moonlithe/0.5.0 (Windows; sing-box/1.14.12)");
+        request.Headers.UserAgent.ParseAdd("Moonlithe/0.5.1 (Windows; sing-box/1.14.12)");
         request.Headers.Accept.ParseAdd("application/json, text/plain, */*;q=0.1");
         // New installation identifier, scoped to this origin. Never read or imitate Happ's HWID.
         if(sendDevice)request.Headers.Add("x-hwid",SubscriptionStore.DeviceFor(uri));

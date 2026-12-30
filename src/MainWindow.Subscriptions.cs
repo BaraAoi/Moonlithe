@@ -139,7 +139,7 @@ public partial class MainWindow
             // During an explicit upgrade keep the last working automatic server
             // on the same connection. Normal starts still check ping freshness.
             bool viaHapp=TunnelGuard.HappActive();
-            bool keep=(resume || session.Active) && s.Ping?.Best is int previous && previous==s.Index && s.Ping.ViaHapp==viaHapp;
+            bool keep=(resume || session.Active) && s.Ping?.Best is int previous && previous==s.Index && s.Ping.ViaHapp==viaHapp && !s.Ping.Recheck;
             if(!keep && s.NeedsPing(viaHapp))
             {
                 using var editor=new Mutex(true,SubscriptionStore.EditorLock,out bool first);
@@ -148,12 +148,13 @@ public partial class MainWindow
                     if(!first && updating)throw new InvalidDataException("Идёт обновление подписки. Дождись его завершения.");
                     int finished=0;
                     HeroTitle.Text="Выбираю сервер по пингу…";
-                    HeroLine.Text=$"Проверено 0 из {s.Nodes.Count}";
+                    int count=PingTest.Priority(s,viaHapp).Length;
+                    HeroLine.Text=count>0 && count<s.Nodes.Count?$"Проверяю приоритетные серверы · {count}":$"Проверено 0 из {s.Nodes.Count}";
                     var progress=new Progress<PingResult>(_=>{
                         if(busy && HeroTitle.Text=="Выбираю сервер по пингу…")
                             HeroLine.Text=$"Проверено {++finished} из {s.Nodes.Count}";
                     });
-                    var measured=await PingTest.Run(s,progress,lifetime.Token);
+                    var measured=await PingTest.Run(s,progress,lifetime.Token,true,()=>HeroLine.Text="Нет ответа. Проверяю весь список…");
                     s=s.WithPing(measured);
                     if(first)subscriptions.Save(s);
                     subscription=s;

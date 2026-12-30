@@ -63,8 +63,8 @@ internal static class Program
         {
             if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.HasModules",out var _))
             {
-                MessageBox.Show("Запущена предыдущая версия Moonlithe. Для перехода на 0.5.0 выбери «Выйти» в меню значка старой версии в трее и снова запусти этот файл. При выходе старые правила отключатся.",
-                    "Moonlithe 0.5.0",MessageBoxButton.OK,MessageBoxImage.Information);
+                MessageBox.Show("Запущена предыдущая версия Moonlithe. Для перехода на 0.5.1 выбери «Выйти» в меню значка старой версии в трее и снова запусти этот файл. При выходе старые правила отключатся.",
+                    "Moonlithe 0.5.1",MessageBoxButton.OK,MessageBoxImage.Information);
                 return 0;
             }
             show.Set();return 0;

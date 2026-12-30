@@ -102,9 +102,26 @@ public sealed class Nightscape : FrameworkElement
         Halo(r*2.15,"#A6E6D7FF");
         dc.DrawEllipse(new LinearGradientBrush(Tone("#FFF9F7"),Tone(Active?"#8CE9DA":"#DFCEFF"),80),null,new Point(x,y),r,r);
         dc.PushClip(new EllipseGeometry(new Point(x,y),r,r));
-        for(int i=0;i<28;i++){
-            var sz=random.NextDouble()*r*.29;
-            dc.DrawEllipse(c("#0D8B74DD"),null,new Point(x+r*(random.NextDouble()*2-1),y+r*(random.NextDouble()*2-1)),sz,sz*.8);
+        // Lunar maria with irregular coastlines and a few recessed basins.
+        void Sea(double u,double v,double a,double b)
+        {
+            var path=new StreamGeometry();
+            using(var g=path.Open())
+                for(int j=0;j<52;j++)
+                {
+                    var t=j*Math.PI/26;
+                    double f=1+.14*Math.Sin(5*t)+.09*Math.Cos(9*t)+random.NextDouble()*.16;
+                    var pt=new Point(x+r*(u+a*f*Math.Cos(t)),y+r*(v+b*f*Math.Sin(t)));
+                    if(j==0)g.BeginFigure(pt,true,true);else g.LineTo(pt,true,false);
+                }
+            dc.DrawGeometry(c("#2260649B"),null,path);
+        }
+        Sea(-.67,-.23,.32,.44);Sea(-.32,-.47,.24,.21);
+        Sea(.23,-.26,.17,.18);Sea(.48,-.04,.23,.17);Sea(.65,.21,.14,.12);
+        foreach(var (u,v,size) in new[]{(-.4,.25,.12),(.04,.5,.08),(.81,-.32,.08),(-.12,-.72,.06)}){
+            double a=r*size;
+            dc.DrawEllipse(c("#A8FFFFFF"),null,new Point(x+r*u,y+r*v),a,a*.86);
+            dc.DrawEllipse(c("#455A6093"),null,new Point(x+r*u,y+r*v-.55),a*.94,a*.74);
         }
         dc.Pop();
         void Ridge(double[] points, string back,string front,bool pines)
@@ -117,12 +134,22 @@ public sealed class Nightscape : FrameworkElement
                     int n=Math.Min((int)cur,points.Length-2);
                     var level=h*(points[n]+(points[n+1]-points[n])*(cur-n));
                     level+=Math.Sin(i*.21)*1.5+Math.Cos(i*.071)*1.7+random.NextDouble()*2.5;
-                    if(pines && random.NextDouble()>.45) {
-                        var treeH=(5+random.NextDouble()*19)*(.4+Math.Abs(i-x)/h*.45);
-                        g.LineTo(new Point(i-3,level),true,false);
-                        g.LineTo(new Point(i,level-treeH),true,false);
-                        g.LineTo(new Point(i+3,level),true,false);
-                    } else g.LineTo(new Point(i,level),true,false);
+                    g.LineTo(new Point(i,level),true,false);
+                    if(!pines || i%10!=0 || random.NextDouble()<.19)continue;
+                    double height=(13+random.NextDouble()*28)*(.47+Math.Min(.83,Math.Abs(i-x)/h*.65));
+                    var tree=new StreamGeometry();
+                    using(var branch=tree.Open()){
+                        for(int row=0;row<5;row++){
+                            double top=level-height*(1-row*.165),span=height*(.072+.035*row);
+                            branch.BeginFigure(new Point(i,top),true,true);
+                            branch.LineTo(new Point(i-span,top+height*.31),true,false);
+                            branch.LineTo(new Point(i,top+height*.25),true,false);
+                            branch.LineTo(new Point(i+span,top+height*.31),true,false);
+                        }
+                        tree.FillRule=FillRule.Nonzero;
+                    }
+                    dc.DrawGeometry(c(back),null,tree);
+                    dc.DrawLine(new Pen(c(back),1.2),new Point(i,level-height*.53),new Point(i,level+4));
                 }
                 g.LineTo(new Point(w+3,h),true,false);
             }

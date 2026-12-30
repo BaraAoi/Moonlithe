@@ -113,7 +113,8 @@ public partial class MainWindow : Window
         ConnectText.Text=busy?"Подожди…":on?"Выключить":"Включить";
         Connect.Background=Brush(on?"Mint":"Lilac");
         int d=settings.Rules.Count(x=>x.Mode==Route.Dpi),v=settings.Rules.Count(x=>x.Mode==Route.Vpn);
-        HeroLine.Text=on?(dirty?"Есть изменения, которые нужно применить":$"{session.Label}    ·    Анти-DPI   {d}    ·    VPN   {v}    ·    Остальные — {Ui.Label(settings.Default).ToLowerInvariant()}")
+        HeroLine.ToolTip=on?session.Label:null;
+        HeroLine.Text=on?(dirty?"Есть изменения, которые нужно применить":$"Активные правила     Анти-DPI  {d}     ·     VPN  {v}")
             :external?"Сеть обрабатывает внешний zapret":"Moonlithe не меняет подключение";
         NoticeText.Text=dirty ? "Изменения сохранены. Перезапусти правила, чтобы они вступили в силу." :
             notice ?? (external?(on?"Запущен ещё один zapret. Другие программы могут влиять на маршруты.":Zapret.Conflict)

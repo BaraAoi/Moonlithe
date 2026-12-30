@@ -121,11 +121,9 @@ internal static partial class Tests
         w.ShowPage(0);
         var probes=ServiceProbe.ForProfile(state.Profile());
         var sample=new DpiSample("ALT7",probes,probes.Select(t=>new ProbeResult(t.Name,true,"OK",154)).ToArray());
-        w.DpiOverlay.Visibility=Visibility.Visible;
-        w.DpiHint.Text="Discord и YouTube   ·   Сначала доступность, затем время ответа. Проверка может занять больше минуты.";
         w.SelectionProgress("GENERAL",1,24,false,sample);
         Snap("dpi",896,586);
-        w.DpiOverlay.Visibility=Visibility.Collapsed;
+        Check(w.HeroLine.Text.Contains("GENERAL"),"inline DPI selection progress");
         w.ShowPage(2);
         w.ShowSelection(new DpiSelection(sample,[sample],[sample]),false);
         Snap("result");

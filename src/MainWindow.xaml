@@ -21,23 +21,23 @@
         </StackPanel>
         <StackPanel Grid.Row="1" Margin="0,10,0,0">
             <Button x:Name="NavRules" Style="{StaticResource Nav}" Click="Navigate" Tag="0">
-                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontWeight="Normal" Text="&#xE8AB;" Margin="0,0,12,0" FontSize="17"/><TextBlock Text="Маршруты"/></StackPanel>
+                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontWeight="Normal" Text="&#xE8AB;" Margin="0,0,12,0" FontSize="20"/><TextBlock Text="Маршруты" FontSize="16"/></StackPanel>
             </Button>
             <Button x:Name="NavServer" Style="{StaticResource Nav}" Click="Navigate" Tag="1">
-                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontWeight="Normal" Text="&#xE968;" Margin="0,0,12,0" FontSize="17"/><TextBlock Text="Сервер VPN"/></StackPanel>
+                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontWeight="Normal" Text="&#xE968;" Margin="0,0,12,0" FontSize="20"/><TextBlock Text="Сервер VPN" FontSize="16"/></StackPanel>
             </Button>
             <Button x:Name="NavCheck" Style="{StaticResource Nav}" Click="Navigate" Tag="2">
-                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontWeight="Normal" Text="&#xE9D9;" Margin="0,0,12,0" FontSize="17"/><TextBlock Text="Проверка"/></StackPanel>
+                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontWeight="Normal" Text="&#xE9D9;" Margin="0,0,12,0" FontSize="20"/><TextBlock Text="Проверка" FontSize="16"/></StackPanel>
             </Button>
         </StackPanel>
         <StackPanel Grid.Row="2" Margin="0,0,0,20">
             <Button x:Name="NavSettings" Style="{StaticResource Nav}" Click="Navigate" Tag="3">
-                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontWeight="Normal" Text="&#xE713;" Margin="0,0,12,0" FontSize="17"/><TextBlock Text="Настройки"/></StackPanel>
+                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontWeight="Normal" Text="&#xE713;" Margin="0,0,12,0" FontSize="20"/><TextBlock Text="Настройки" FontSize="16"/></StackPanel>
             </Button>
             <Border BorderThickness="0,1,0,0" Margin="7,12,7,0" Padding="6,17,0,2" BorderBrush="{StaticResource Rim}">
               <StackPanel>
                 <StackPanel Orientation="Horizontal"><Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="#8D95AC" Margin="0,2,8,0"/><TextBlock x:Name="MiniStatus" FontSize="12.5" FontWeight="SemiBold" Text="Выключено"/></StackPanel>
-                <TextBlock Text="Moonlithe  0.5.0" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
+                <TextBlock Text="Moonlithe  0.5.1" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
                 <TextBlock Text="zapret · bol-van / Flowseal" FontSize="10.5" Foreground="#9498AC" Margin="0,4,0,0" ToolTip="Спасибо bol-van за zapret и zapret2, а Flowseal и участникам проекта — за zapret-discord-youtube."/>
               </StackPanel>
             </Border>
@@ -70,7 +70,7 @@
             <Border CornerRadius="16" BorderBrush="#304B4E75" BorderThickness="1" Padding="24,0">
              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
                 <TextBlock Text="Правила выключены" x:Name="HeroTitle" FontSize="24" FontWeight="SemiBold"/>
-                <TextBlock x:Name="HeroLine" Text="Все подключения идут напрямую" Foreground="#D0CBE6" FontSize="13" Margin="0,5,0,17"/>
+                <TextBlock x:Name="HeroLine" Text="Все подключения идут напрямую" Foreground="#ECE8FF" FontSize="15" FontWeight="Medium" Margin="0,5,0,17"/>
                 <Button x:Name="Connect" Style="{StaticResource Primary}" Click="ConnectClick" HorizontalAlignment="Left" MinWidth="150">
                     <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7E8;" FontFamily="Segoe MDL2 Assets" FontWeight="Normal" FontSize="15" Margin="0,1,9,0"/><TextBlock x:Name="ConnectText" Text="Включить" FontWeight="SemiBold" FontSize="14"/></StackPanel>
                 </Button>
@@ -259,21 +259,6 @@
           <TextBlock Style="{StaticResource Note}" Text="Оставь автоматический подбор или закрепи стратегию для всех доменов Анти-DPI." Margin="0,6,0,12"/>
           <Button x:Name="AutomaticDpi" Content="Автовыбор   ·   24 стратегии" Click="PickStrategy" Tag="Auto" Margin="3"/>
           <UniformGrid x:Name="StrategyList" Columns="3" Margin="0,6,0,0"/>
-        </StackPanel>
-      </Border>
-    </Border>
-    <Border Grid.ColumnSpan="2" Background="#CA090912" x:Name="DpiOverlay" Visibility="Collapsed" WindowChrome.IsHitTestVisibleInChrome="True">
-      <Border Style="{StaticResource Card}" Width="520" VerticalAlignment="Center" Padding="26" KeyboardNavigation.TabNavigation="Cycle">
-        <StackPanel>
-          <DockPanel>
-            <TextBlock x:Name="DpiCount" DockPanel.Dock="Right" Foreground="{StaticResource Lilac}" FontWeight="SemiBold"/>
-            <TextBlock x:Name="DpiTitle" Style="{StaticResource H2}"/>
-          </DockPanel>
-          <TextBlock x:Name="DpiCurrent" Foreground="{StaticResource Lilac}" Margin="0,16,0,8"/>
-          <ProgressBar x:Name="DpiProgress" Background="{StaticResource Rim}" Foreground="{StaticResource Mint}" BorderThickness="0" Height="5"/>
-          <TextBlock x:Name="DpiLast" Style="{StaticResource Note}" Margin="0,10,0,14"/>
-          <TextBlock x:Name="DpiHint" Style="{StaticResource Note}"/>
-          <Button x:Name="DpiCancel" Click="CancelSelection" Content="Отменить и выключить правила" Margin="0,18,0,0" HorizontalAlignment="Right"/>
         </StackPanel>
       </Border>
     </Border>

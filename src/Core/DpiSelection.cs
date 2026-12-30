@@ -17,6 +17,7 @@ internal sealed record DpiSample(string Strategy,ServiceTest[] Tests,ProbeResult
 
 internal sealed record DpiSelection(DpiSample Winner,DpiSample[] Trials,DpiSample[] Confirmations)
 {
+    internal string[] Preferred=>Ranked(Confirmations).Select(x=>x.Strategy).Take(3).ToArray();
     static IOrderedEnumerable<DpiSample> Ranked(IEnumerable<DpiSample> samples)=>samples
         .OrderByDescending(x=>x.Services).ThenByDescending(x=>x.VoicePassed)
         .ThenByDescending(x=>x.Passed).ThenBy(x=>x.Latency);
@@ -24,7 +25,7 @@ internal sealed record DpiSelection(DpiSample Winner,DpiSample[] Trials,DpiSampl
     internal static async Task<DpiSelection> Run(ServiceTest[] tests,
         Func<string,Task> activate,
         Func<ServiceTest[],TimeSpan,CancellationToken,Task<ProbeResult[]>> probe,
-        Action<string,int,int,bool,DpiSample?> progress,CancellationToken cancel)
+        Action<string,int,int,bool,DpiSample?> progress,CancellationToken cancel,string[]? priority=null)
     {
         if(tests.Length==0)throw new InvalidOperationException("Нет адресов для проверки.");
         // Defer extra checks (including opening a Discord socket) to the finalists.
@@ -47,6 +48,19 @@ internal sealed record DpiSelection(DpiSample Winner,DpiSample[] Trials,DpiSampl
                 if(responses.Length!=targets.Length)throw new InvalidDataException("Проверка не завершена.");
                 results.Add(new(name,targets,responses));
             }
+        }
+        var saved=(priority??[]).Where(s=>Strategies.Names.Contains(s)).Distinct().Take(3).ToArray();
+        if(saved.Length>0)
+        {
+            await Measure(saved,tests,final,true);
+            var best=Ranked(final).First();
+            if(best.Services==tests.Select(t=>t.Discord).Distinct().Count() && best.Passed==tests.Length)
+            {
+                if(active!=best.Strategy)await activate(best.Strategy);
+                cancel.ThrowIfCancellationRequested();
+                return new(best,[],final.ToArray());
+            }
+            final.Clear();
         }
         await Measure(Strategies.Names,quick,first,false);
         var finalists=Ranked(first).Take(3).Select(s=>s.Strategy).ToArray();

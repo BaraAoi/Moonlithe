@@ -86,20 +86,15 @@ public partial class MainWindow
 
     void CancelSelection(object sender,RoutedEventArgs e)
     {
-        DpiCancel.IsEnabled=false;
-        DpiTitle.Text="Останавливаю проверку…";
+        HeroTitle.Text="Останавливаю проверку…";
         dpiCancel?.Cancel();
     }
 
     internal void SelectionProgress(string name,int done,int total,bool confirm,DpiSample? last)
     {
         if(dpiCancel?.IsCancellationRequested==true)return;
-        DpiTitle.Text=confirm?"Перепроверяю лучшие стратегии":"Подбираю Анти-DPI";
-        DpiCount.Text=$"{done+1} из {total}";
-        DpiProgress.Maximum=total;
-        DpiProgress.Value=done+1;
-        DpiCurrent.Text=name;
-        DpiLast.Text=last==null?"Проверяю доступность сервисов…":"Предыдущая   ·   "+last.Summary;
+        HeroTitle.Text=confirm?"Проверяю лучшие стратегии…":"Подбираю Анти-DPI…";
+        HeroLine.Text=$"{done+1} из {total}   ·   {name}   ·   Esc для отмены";
     }
 
     internal void ShowSelection(DpiSelection result,bool happ)
@@ -136,20 +131,16 @@ public partial class MainWindow
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         dpiCancel=cancel;
         bool happ=TunnelGuard.HappActive();
+        int returnPage=page;
         bool started=retry;
         bool retain=retry || plan.Uses(Route.Vpn);
         string fallback=retry?session.CurrentStrategy??Strategies.Initial:Strategies.Initial;
         try
         {
-            DpiHint.Text=string.Join(" и ",tests.Select(t=>t.Discord?"Discord":"YouTube").Distinct())+
-                "   ·   Сначала доступность, затем время ответа. Проверка может занять больше минуты."+
-                (happ?" Включён Happ. Замеры зависят от его туннеля.":"");
             StrategyReport.Visibility=Visibility.Collapsed;
-            DpiCancel.IsEnabled=true;
-            DpiCancel.Content=retain?"Остановить подбор":"Отменить и выключить правила";
-            ShellContent.IsEnabled=false;
-            DpiOverlay.Visibility=Visibility.Visible;
-            DpiCancel.Focus();
+            ShowPage(0);
+            string key=(happ?"H":"D")+(plan.OriginalZapret?"F":"S")+string.Join(",",tests.Select(t=>t.Format));
+            string[] priority=!retry && settings.PriorityKey==key?settings.PriorityStrategies??[]:[];
             async Task Activate(string name)
             {
                 if(!started)
@@ -160,10 +151,17 @@ public partial class MainWindow
                 }
                 else await session.SwitchStrategy(plan,name);
             }
-            SelectionProgress(Strategies.Initial,0,Strategies.Names.Length,false,null);
+            HeroTitle.Text="Подбираю Анти-DPI…";
+            HeroLine.Text="Подготовка проверки…";
             using var browser=await VoiceCheck.TryCreate(tests,cancel.Token);
             var result=await DpiSelection.Run(tests,Activate,
-                (targets,budget,token)=>ServiceProbe.Run(targets,budget,token,browser),SelectionProgress,cancel.Token);
+                (targets,budget,token)=>ServiceProbe.Run(targets,budget,token,browser),SelectionProgress,cancel.Token,priority);
+            if(result.Winner.Services>0 && !preview)
+            {
+                settings.PriorityKey=key;
+                settings.PriorityStrategies=result.Preferred;
+                try{Vault.Save(settings,Vault.DefaultPath);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
             ShowSelection(result,happ);
             var winner=result.Winner;
             if(winner.Services==0 && retain)
@@ -193,7 +191,7 @@ public partial class MainWindow
         finally
         {
             dpiCancel=null;
-            DpiOverlay.Visibility=Visibility.Collapsed;
+            ShowPage(returnPage);
             ShellContent.IsEnabled=true;
         }
     }

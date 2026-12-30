@@ -16,6 +16,7 @@ internal static partial class Tests
         var report=DemoPings();
         var auto=(sub with {Automatic=true}).WithPing(report);
         var manual=sub.WithPing(report);
+        Check(PingTest.Priority(auto,false).SequenceEqual(new[]{5,1,4}) && PingTest.Priority(auto,true).Length==0,"top three for the same tunnel only");
         Check(report.Order().SequenceEqual(new[]{5,1,4,0,2,3,6,7}),"ping sort puts unavailable servers last");
         Check(auto.Choose()==sub.Nodes[5] && auto.Index==5 && auto.Choice.Contains("42 мс"),"automatic route and displayed ping agree");
         Check(manual.Choose()==sub.Selected,"manual choice survives ping");
@@ -33,7 +34,11 @@ internal static partial class Tests
             var reloaded=store.Load()!;
             Check(reloaded.Automatic && reloaded.Choose().Identity==auto.Selected.Identity &&
                 reloaded.Ping!.Ms.SequenceEqual(report.Ms),"encrypted ping results survive restart");
-            Check(sub.PreserveSelection(auto).Ping==null,"refresh clears old pings");
+            var refreshed=sub.PreserveSelection(auto);
+            Check(refreshed.NeedsPing(false) && PingTest.Priority(refreshed,false).SequenceEqual(new[]{5,1,4}),
+                "refresh retains priority but requires new measurements");
+            var reversed=(sub with {Nodes=sub.Nodes.AsEnumerable().Reverse().ToList()}).PreserveSelection(auto);
+            Check(PingTest.Priority(reversed,false).SequenceEqual(new[]{2,6,3}),"priorities mapped by server after reorder");
         }
         finally{File.Delete(store.FileName);if(Directory.Exists(path))Directory.Delete(path);}
     }

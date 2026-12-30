@@ -292,14 +292,15 @@ public partial class SubscriptionWindow : Window
     }
     void CancelPing(object sender,RoutedEventArgs e)=>pingCancel?.Cancel();
 
-    async Task<Subscription?> Measure(Subscription s,CancellationToken cancel)
+    async Task<Subscription?> Measure(Subscription s,CancellationToken cancel,bool automatic=false)
     {
         using var source=CancellationTokenSource.CreateLinkedTokenSource(cancel);
         pingCancel=source;
         completed=0;
         DrawPingHeader(s);
         DrawRows();
-        Message("Проверяю все серверы подписки. Результат — медиана трёх HTTPS-запросов через каждый сервер.");
+        if(automatic && PingTest.Priority(s,TunnelGuard.HappActive()).Length>0)PingCount.Text="Проверяю лучшие серверы…";
+        Message(automatic && PingTest.Priority(s,TunnelGuard.HappActive()).Length>0?"Проверяю приоритетные серверы…":"Проверяю все серверы подписки. Результат — медиана трёх HTTPS-запросов через каждый сервер.");
         try
         {
             var progress=new Progress<PingResult>(result=>{
@@ -308,7 +309,7 @@ public partial class SubscriptionWindow : Window
                 ShowLatency(result.Index,result.Milliseconds);
                 DrawPingHeader(s);
             });
-            var report=await PingTest.Run(s,progress,source.Token);
+            var report=await PingTest.Run(s,progress,source.Token,automatic,()=>Message("Проверяю весь список…"));
             source.Token.ThrowIfCancellationRequested();
             pingCancel=null;
             var next=s.WithPing(report);
@@ -341,7 +342,7 @@ public partial class SubscriptionWindow : Window
         await Work("Проверяю HTTPS через VLESS без изменения системных маршрутов…",async ct=>{
             if(s.NeedsPing(TunnelGuard.HappActive()))
             {
-                if(await Measure(s,ct) is not {} next)return;
+                if(await Measure(s,ct,true) is not {} next)return;
                 s=next;
             }
             var node=s.Choose();
@@ -366,7 +367,7 @@ public partial class SubscriptionWindow : Window
         sortByPing=true;
         var auto=s with {Automatic=true};
         if(!preview && auto.NeedsPing(TunnelGuard.HappActive()))
-            await Work("Выбираю сервер по пингу…",ct=>Measure(auto,ct));
+            await Work("Выбираю сервер по пингу…",ct=>Measure(auto,ct,true));
         else
         {
             if(auto.Ping is {} ping)auto=auto.WithPing(ping);

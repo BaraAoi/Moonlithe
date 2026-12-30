@@ -7,9 +7,10 @@ namespace Moonlithe;
 
 internal sealed record PingReport(DateTimeOffset Checked,bool ViaHapp,int?[] Ms)
 {
+    public bool Recheck {get;init;}
     [JsonIgnore] public int? Best=>Ms.Any(v=>v>0)?Subscription.Fastest(Ms):null;
     [JsonIgnore] public int Successes=>Ms.Count(v=>v>0);
-    internal bool Fresh(bool viaHapp,DateTimeOffset now)=>ViaHapp==viaHapp && Best!=null &&
+    internal bool Fresh(bool viaHapp,DateTimeOffset now)=>!Recheck && ViaHapp==viaHapp && Best!=null &&
         Checked<=now && now-Checked<TimeSpan.FromMinutes(2);
     internal IEnumerable<int> Order()=>Enumerable.Range(0,Ms.Length).OrderBy(i=>Ms[i]??int.MaxValue);
 }
@@ -90,11 +91,30 @@ internal sealed class PingTest
         return ms;
     }
 
-    internal static async Task<PingReport> Run(Subscription sub,IProgress<PingResult>? progress,CancellationToken cancel)
+    internal static int[] Priority(Subscription sub,bool viaHapp)=>
+        sub.Ping is {Best:not null} p && p.ViaHapp==viaHapp && p.Checked<=DateTimeOffset.UtcNow
+        ?p.Order().Where(i=>p.Ms[i]>0).Take(3).ToArray():[];
+
+    internal static async Task<PingReport> Run(Subscription sub,IProgress<PingResult>? progress,CancellationToken cancel,
+        bool automatic=false,Action? fallback=null)
     {
         sub.EnsureCurrent();
         cancel.ThrowIfCancellationRequested();
         var viaHapp=TunnelGuard.HappActive();
+        var top=automatic?Priority(sub,viaHapp):[];
+        if(top.Length>0 && top.Length<sub.Nodes.Count)
+        {
+            var subset=sub with {Nodes=top.Select(i=>sub.Nodes[i]).ToList(),Index=0,Ping=null};
+            var report=await Run(subset,null,cancel);
+            if(report.ViaHapp!=viaHapp)throw new InvalidDataException("Сеть изменилась во время проверки.");
+            if(report.Best!=null)
+            {
+                var mapped=new int?[sub.Nodes.Count];
+                for(int i=0;i<top.Length;i++)mapped[top[i]]=report.Ms[i];
+                return report with {Ms=mapped};
+            }
+            fallback?.Invoke();
+        }
         var test=new PingTest(Engines.FreePort());
         var json=test.Configuration(sub.Nodes);
         using var core=await Engines.StartCore(json);
