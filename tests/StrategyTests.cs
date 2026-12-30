@@ -8,6 +8,49 @@ internal static partial class Tests
     {
         var p=Settings.Factory().Profile();
         await RtcTests(p);
+        var modules=Settings.Factory().Profile();
+        var mediaPlan=Settings.Factory().Profile();
+        mediaPlan.Rules[1].Domains=mediaPlan.Rules[1].Domains.Where(d=>d!="discord.media").ToArray();
+        mediaPlan.Rules.Add(Rule.Create("Media","discord.media",Route.Vpn));
+        mediaPlan.Rules.Add(Rule.Create("Other","other.exe",Route.Vpn));
+        MainWindow.AssignMedia(mediaPlan);
+        Check(mediaPlan.Preview("node.discord.media","Discord.exe").Mode==Route.Dpi && mediaPlan.Preview("","other.exe").Mode==Route.Vpn &&
+            EnginePlan.Create(mediaPlan).NativeArgs.Contains("--name=DiscordMedia"),"media handover keeps unrelated VPN");
+        var edge=new Profile{Rules=MainWindow.BrowserRules()}.Validated();
+        Check(SiteCheck.IsChallenge("Вы не робот?","https://ya.ru/") &&
+            SiteCheck.IsChallenge("Yandex","https://yandex.ru/showcaptcha") &&
+            !SiteCheck.IsChallenge("Yandex","https://yandex.ru/search/?text=captcha"),"distinguish challenge from search results");
+        Check(edge.Preview("www.anantagame.com","msedge.exe").Mode==Route.Vpn && edge.Preview("ya.ru","msedge.exe").Mode==Route.Vpn &&
+            edge.Preview("notya.ru","msedge.exe").Mode==Route.Direct,"site repair leaves other tabs alone");
+        foreach(var name in Strategies.Names)
+        {
+            modules.OriginalZapret=true;modules.DpiStrategy=name;
+            var args=EnginePlan.Create(modules).NativeArgs;
+            Check(args.Any(x=>x.Contains("ipset-all")) && args.Any(x=>x.Contains("GameFilter")) && !args.Any(x=>x.Contains('%')||x.Contains(".bat")), "full "+name);
+        }
+        modules.OriginalZapret=false;
+        modules.Rules[0].Strategy="ALT7";modules.Rules[1].Strategy="FAKE TLS AUTO";
+        var mixed=EnginePlan.Create(modules).NativeArgs;
+        Check(mixed.Contains("--name=GooglevideoWS") && mixed.Contains("--name=DiscordVoice") && !mixed.Any(x=>x.Contains("ipset-all")), "split zapret policies");
+        var nodes=Demo().Nodes;
+        modules.Vless=nodes[0];
+        var first=Rule.Create("App one","editor.exe",Route.Vpn);
+        var second=Rule.Create("App two","browser.exe,example.org",Route.Vpn);
+        first.ServerId=Profile.NodeKey(nodes[0]);second.ServerId=Profile.NodeKey(nodes[1]);
+        modules.Rules.AddRange([first,second]);
+        modules.ResolvePins(nodes);
+        var cfg=Routing.Build(EnginePlan.Create(modules).Tun,0);
+        Check(cfg.Contains("v"+first.ServerId) && cfg.Contains("dns-v"+second.ServerId),"independent nodes with matching domain DNS");
+        Throws(()=>modules.ResolvePins([]),"missing assigned node cannot silently change route");
+        foreach(var site in MainWindow.Sites)Check(Rule.Create(site.Name,site.Domains,Route.Dpi).Domains.Length>0,site.Name);
+        foreach(var bundle in MainWindow.Bundles)
+        {
+            var sampleRule=Rule.Create(bundle.Name,bundle.Targets,Route.Dpi);
+            sampleRule.Strategy="ALT7";
+            var samplePlan=EnginePlan.Create(new Profile{Rules=[sampleRule]});
+            Check(sampleRule.Apps.Length>0 && samplePlan.Native && samplePlan.NativeArgs.Any(s=>s.StartsWith("--hostlist-domains=")),
+                "application + native domains "+bundle.Name);
+        }
         var all=ServiceProbe.ForProfile(p);
         Check(all.Length==8 && all.Any(t=>t.Format=="page") && all.Any(t=>t.Uri.Host=="redirector.googlevideo.com"),"real page and media route included");
         var request=new byte[20];

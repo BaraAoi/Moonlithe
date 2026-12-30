@@ -65,7 +65,7 @@ public partial class MainWindow : Window
             watch.Start();
         }
         GlobalMode.Chosen+=mode=> {settings.Default=mode;Changed();};
-        EditMode.Chosen+=mode=>{EditHint.Foreground=Brush("Muted");EditHint.Text=Ui.Hint(mode);};
+        EditMode.Chosen+=EditRouteOptions;
         Refresh();ShowPage(0);
     }
     Brush Brush(string name)=>(Brush)FindResource(name);
@@ -150,6 +150,7 @@ public partial class MainWindow : Window
                 settings.Rules=old.Rules;settings.Default=old.Default;settings.Server=old.Server;
                 settings.CloseToTray=old.CloseToTray;settings.AlternateDpi=old.AlternateDpi;settings.StartHidden=old.StartHidden;
                 settings.DpiStrategy=old.DpiStrategy;settings.VoiceStun=old.VoiceStun;
+                settings.OriginalZapret=old.OriginalZapret;
             }catch{notice="Изменения не сохранены. Проверь доступ к папке настроек.";}
         }
         Refresh();
@@ -180,7 +181,7 @@ public partial class MainWindow : Window
             left.Children.Add(icon);
             var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
             labels.Children.Add(new TextBlock{Text=rule.Name,FontWeight=FontWeights.SemiBold,FontSize=14,TextTrimming=TextTrimming.CharacterEllipsis});
-            labels.Children.Add(new TextBlock{Text=rule.Summary,Margin=new Thickness(0,2,0,0),FontWeight=FontWeights.Normal,
+            labels.Children.Add(new TextBlock{Text=ModuleLabel(rule)+rule.Summary,Margin=new Thickness(0,2,0,0),FontWeight=FontWeights.Normal,
                 FontSize=12,Foreground=Brush("Muted"),TextTrimming=TextTrimming.CharacterEllipsis});
             left.Children.Add(labels);item.Content=left;dock.Children.Add(item);
             line.Child=dock;Rows.Children.Add(line);
@@ -214,8 +215,8 @@ public partial class MainWindow : Window
         EditName.Text=rule?.Name??"";
         EditTargets.Text=rule==null?"":string.Join(Environment.NewLine,rule.Targets());
         EditMode.Set(rule?.Mode??Route.Dpi);
+        InitCatalog(rule);
         RemoveRule.Visibility=ShowIf(editing>=0);
-        EditHint.Text=Ui.Hint(EditMode.Value);EditHint.Foreground=Brush("Muted");
         Overlay.Visibility=Visibility.Visible;EditName.Focus();
     }
     void CancelClick(object sender,RoutedEventArgs e)=>Overlay.Visibility=Visibility.Collapsed;
@@ -224,6 +225,9 @@ public partial class MainWindow : Window
         try
         {
             var rule=Rule.Create(EditName.Text,EditTargets.Text,EditMode.Value);
+            rule.Strategy=EditStrategy.SelectedValue as string??Strategies.Auto;
+            rule.ServerId=EditServer.SelectedValue as string??"";
+            rule.GentleDpi=EditAppStrategy.SelectedValue as string=="gentle";
             var temp=settings.Profile(false);
             if(editing>=0) temp.Rules[editing]=rule;else temp.Rules.Insert(0,rule);
             settings.Rules=temp.Validated().Rules;
@@ -291,6 +295,7 @@ public partial class MainWindow : Window
     {
         networkVersion++;
         ServiceResult.Visibility=Visibility.Collapsed;
+        SiteStatus.Visibility=Visibility.Collapsed;
     }
     async void ServiceClick(object sender,RoutedEventArgs e)
     {
@@ -329,15 +334,17 @@ public partial class MainWindow : Window
                     using var files=new Zapret.Verified();
                     checks.Add("✓  Проверены файлы zapret и правила доменов");
                 }
-                int port=plan.Proxy?Engines.FreePort():0;
+                int port=plan.Tunnel?Engines.FreePort():0;
+                int gentle=plan.Tunnel?Engines.FreePort():0;
                 if(plan.Tunnel)
                 {
-                    await Engines.Check(Routing.Build(plan.Tun,port));
+                    await Engines.Check(Routing.Build(plan.Tun,port,board:new Switchboard(),gentlePort:gentle));
                     checks.Add("✓  sing-box принял настройки маршрутов");
                 }
                 if(plan.Proxy)
                 {
-                    using var dpi=await Engines.StartProxy(port,plan.Tun.AlternateDpi);
+                    using var dpi=await Engines.StartProxy(port,false);
+                    using var soft=await Engines.StartProxy(gentle,true);
                     checks.Add("✓  ByeDPI ответил по SOCKS5");
                 }
                 return checks.Count==0?"Все правила прямые. Сетевые компоненты не требуются.":string.Join("\n",checks);
@@ -362,7 +369,8 @@ public partial class MainWindow : Window
         settings.StartHidden=StartupOption.IsChecked==true;
         settings.AlternateDpi=AltOption.IsChecked==true;
         settings.VoiceStun=StunOption.IsChecked==true;
-        Changed(sender==AltOption || sender==StunOption);
+        settings.OriginalZapret=OriginalOption.IsChecked==true;
+        Changed(sender==AltOption || sender==StunOption || sender==OriginalOption);
     }
     void ExportClick(object sender,RoutedEventArgs e)
     {

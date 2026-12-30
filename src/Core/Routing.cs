@@ -6,13 +6,16 @@ namespace Moonlithe;
 internal static class Routing
 {
     // One TUN, one ordered decision tree. Proxy mode is also used in isolated loopback integration tests.
-    public static string Build(Profile p,int dpiPort,int proxyOnlyPort=0)
+    public static string Build(Profile p,int dpiPort,int proxyOnlyPort=0,Switchboard? board=null,int gentlePort=0)
     {
         p=p.Validated();
         var vpn = p.Uses(Route.Vpn) ? p.Vpn : null;
         var vless = p.Uses(Route.Vpn) ? p.Vless : null;
         bool configured = vpn!=null || vless!=null;
         bool dpi=p.Uses(Route.Dpi);
+        bool live=board!=null && vless!=null;
+        bool switchApps=live && dpiPort>0 && gentlePort>0;
+        if(dpiPort is <0 or >65535 || gentlePort is <0 or >65535)throw new InvalidDataException("Проверь порты Анти-DPI.");
         if(dpi && dpiPort is <1 or >65535) throw new InvalidDataException("Проверь локальный порт ByeDPI.");
         var route = new List<object>();
         var dnsRules = new List<object>();
@@ -31,13 +34,50 @@ internal static class Routing
             endpoints.Add(new { type="wireguard",tag="vpn",system=false,address=vpn.Address,
                 private_key=vpn.PrivateKey,mtu=vpn.Mtu,peers=new[]{peer},domain_resolver="plain-doh" });
         }
-        if(vless!=null)outputs.Add(vless.Outbound());
+        var allNodes=new Dictionary<string,VlessNode>(p.Pins);
+        if(live)allNodes[Profile.NodeKey(vless!)]=vless!;
+        else if(vless!=null)outputs.Add(vless.Outbound());
+        var choices=new List<string>{"direct","vpn"};
+        foreach(var pair in allNodes.OrderBy(x=>x.Key))
+        {
+            string tag="v"+pair.Key;
+            outputs.Add(pair.Value.Outbound(tag));
+            choices.Add(tag);
+        }
+        void Selector(string tag,IEnumerable<string> options,string target)
+            =>outputs.Add(new {type="selector",tag,outbounds=options.ToArray(),@default=target,interrupt_exist_connections=true});
+        if(live)Selector("vpn",choices.Skip(2),"v"+Profile.NodeKey(vless!));
+        if(dpi || switchApps)
+        {
+            outputs.Add(new {type="socks",tag="dpi",server="127.0.0.1",server_port=dpiPort,version="5",network="tcp"});
+            if(gentlePort!=0)outputs.Add(new {type="socks",tag="gentle",server="127.0.0.1",server_port=gentlePort,version="5",network="tcp"});
+        }
+        string Destination(Rule r)
+        {
+            if(r.Mode!=Route.Vpn)return "direct";
+            if(r.ServerId=="")return "vpn";
+            if(!p.Pins.ContainsKey(r.ServerId))throw new InvalidDataException("Закреплённый VPN недоступен. Проверь подписку.");
+            return "v"+r.ServerId;
+        }
+        var selectors=new Dictionary<Rule,string>();
+        foreach(var rule in p.Rules)
+        {
+            string target=Destination(rule);
+            if(live && (rule.Mode!=Route.Dpi || switchApps))
+            {
+                string tag="rule"+selectors.Count;
+                Selector(tag,choices,target);
+                if(switchApps && (rule.Apps.Length>0 || rule.Addresses.Length>0 || p.AlternateDpi))
+                    Selector("http-"+tag,[tag,"dpi","gentle"],rule.Mode==Route.Dpi?(rule.GentleDpi||p.AlternateDpi?"gentle":"dpi"):tag);
+                selectors[rule]=tag;
+            }
+            else selectors[rule]=target;
+        }
         if(configured)
         {
             servers.Add(new {type="https",tag="vpn-doh",server="1.1.1.1",detour="vpn",
                 tls=new {enabled=true,server_name="cloudflare-dns.com"}});
         }
-        if(dpi) outputs.Add(new { type="socks",tag="dpi",server="127.0.0.1",server_port=dpiPort,version="5",network="tcp" });
         if(proxyOnlyPort==0)
         {
             // Do not feed the sidecar's connections back into itself.
@@ -49,7 +89,8 @@ internal static class Routing
         route.Add(new {action="sniff",sniffer=new[]{"tls","http","quic"},timeout="350ms"});
         dnsRules.Add(new {domain_suffix=new[]{"local","lan","home.arpa","in-addr.arpa","ip6.arpa"},action="route",server="system-dns"});
         dnsRules.Add(new {domain_regex=new[]{@"^[^.]+\.?$"}, action="route",server="system-dns"});
-        void DnsChoice(string[]? names, Route choice)
+        var dnsTags=new HashSet<string>();
+        void DnsChoice(string[]? names, Route choice,string target="vpn")
         {
             var rule = new Dictionary<string,object>();
             if(names!=null) rule["domain_suffix"]=names;
@@ -57,13 +98,16 @@ internal static class Routing
             else
             {
                 rule["action"]="route";
-                rule["server"]=choice==Route.Vpn?"vpn-doh":choice==Route.Dpi?"plain-doh":"system-dns";
+                bool selected=live && target.StartsWith("rule",StringComparison.Ordinal);
+                if((selected || choice==Route.Vpn && target!="vpn") && dnsTags.Add(target))
+                    servers.Add(new {type="https",tag="dns-"+target,detour=target,server="1.1.1.1",tls=new {enabled=true,server_name="cloudflare-dns.com"}});
+                rule["server"]=selected?"dns-"+target:choice==Route.Vpn?(target=="vpn"?"vpn-doh":"dns-"+target):choice==Route.Dpi?"plain-doh":"system-dns";
                 if (choice==Route.Vpn && vpn is {HasV6:false}) rule["strategy"]="ipv4_only";
             }
             dnsRules.Add(rule);
         }
 
-        void Emit(string? field,string[] targets,Route mode)
+        void Emit(string? field,string[] targets,Route mode,string target="",bool gentle=false)
         {
             Dictionary<string,object> Match(string? network=null,int[]? ports=null)
             {
@@ -79,13 +123,22 @@ internal static class Routing
                 else {rule["action"]="route";rule["outbound"]=dest;}
                 route.Add(rule);
             }
+            if(switchApps && (field is "ip_cidr" or "process_path_regex" || field=="domain_suffix" && p.AlternateDpi))
+            {
+                // In DPI mode the selected SOCKS outbound is TCP-only. It
+                // cannot forward QUIC. Direct and VPN modes still allow UDP.
+                Output(Match("tcp",[80,443]),"http-"+target);
+                Output(Match("udp",[443]),"http-"+target);
+                Output(Match(),target);
+                return;
+            }
             switch(mode)
             {
-                case Route.Direct: Output(Match(),"direct");break;
+                case Route.Direct: Output(Match(),target==""?"direct":target);break;
                 case Route.Dpi:
                     // HTTP/3 can't be handled by the TCP sidecar. Prompt a TCP retry only for matching sites.
                     Output(Match("udp",[443]),"reject");
-                    Output(Match("tcp",[80,443]),"dpi");
+                    Output(Match("tcp",[80,443]),gentlePort!=0 && (gentle||p.AlternateDpi)?"gentle":"dpi");
                     Output(Match(),"direct");
                     break;
                 case Route.Vpn:
@@ -93,33 +146,36 @@ internal static class Routing
                     {
                         var v6=Match();v6["ip_version"]=6;Output(v6,"reject");
                     }
-                    Output(Match(),configured?"vpn":"reject");
+                    Output(Match(),configured?(target==""?"vpn":target):"reject");
                     break;
             }
         }
         // A more specific domain always takes priority. A process rule covers the rest of that program.
-        foreach(var group in p.Domains().GroupBy(x=>(x.Domain.Length,x.Rule.Mode)))
+        foreach(var group in p.Domains().GroupBy(x=>(x.Domain.Length,x.Rule)))
         {
             var domains=group.Select(x=>x.Domain).ToArray();
-            Emit("domain_suffix",domains,group.Key.Mode);
-            DnsChoice(domains,group.Key.Mode);
+            var r=group.Key.Rule;
+            var mode=r.Mode==Route.Dpi && vless!=null && !p.AlternateDpi?Route.Direct:r.Mode;
+            Emit("domain_suffix",domains,mode,selectors[r],r.GentleDpi);
+            DnsChoice(domains,mode,selectors[r]);
         }
-        foreach(var group in p.Rules.Where(r=>r.Addresses.Length>0).GroupBy(r=>r.Mode))
-            Emit("ip_cidr",group.SelectMany(r=>r.Addresses).Select(a=>a+(a.Contains(':')?"/128":"/32")).ToArray(),group.Key);
-        foreach(var group in p.Rules.Where(r=>r.Apps.Length>0).GroupBy(r=>r.Mode))
-            Emit("process_path_regex",group.SelectMany(r=>r.Apps)
-                .Select(s=>@"(?i)(^|[\\/])"+Regex.Escape(s).Replace(@"\ "," ")+"$").ToArray(),group.Key);
+        foreach(var r in p.Rules.Where(r=>r.Addresses.Length>0))
+            Emit("ip_cidr",r.Addresses.Select(a=>a+(a.Contains(':')?"/128":"/32")).ToArray(),r.Mode,selectors[r],r.GentleDpi);
+        foreach(var r in p.Rules.Where(r=>r.Apps.Length>0))
+            Emit("process_path_regex",r.Apps
+                .Select(s=>@"(?i)(^|[\\/])"+Regex.Escape(s).Replace(@"\ "," ")+"$").ToArray(),r.Mode,selectors[r],r.GentleDpi);
         Emit(null,[],p.Default);
         DnsChoice(null,p.Default);
         object input = proxyOnlyPort==0
             ? new {type="tun",tag="moon-in",interface_name="Moonlithe",address=new[]{"172.28.252.1/30","fd73:4d4c:1111::1/126"},
                 mtu=1380,stack="mixed",auto_route=true,strict_route=true,dns_mode="hijack"}
             : new {type="mixed",tag="test-in",listen="127.0.0.1",listen_port=proxyOnlyPort};
-        return JsonSerializer.Serialize(new {
+        string config=JsonSerializer.Serialize(new {
             log=new {level="info",timestamp=false},
             dns=new {servers,rules=dnsRules,reverse_mapping=true,final="system-dns"},
             inbounds=new[]{input},outbounds=outputs,endpoints,
             route=new {auto_detect_interface=proxyOnlyPort==0,default_domain_resolver="plain-doh",rules=route,final="direct"}
         });
+        return board!=null && vless!=null?board.Attach(config):config;
     }
 }

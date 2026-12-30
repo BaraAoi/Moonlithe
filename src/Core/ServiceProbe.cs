@@ -42,12 +42,14 @@ internal static class ServiceProbe
         // HTTP probes follow explicit domain rules. The UDP check exercises
         // the optional STUN filter, only on the ordinary direct route.
         var domains=p.Domains().ToArray();
-        bool voice=p.Rules.Any(r=>r.Mode==Route.Dpi && r.Domains.Contains("discord.com")
+        bool voice=p.Rules.Any(r=>r.Mode==Route.Dpi && (p.OriginalZapret || r.Strategy==Strategies.Auto) && r.Domains.Contains("discord.com")
             && r.Apps.Contains("Discord.exe",StringComparer.OrdinalIgnoreCase));
-        return WithVoice(All,voice?rtc:null).Where(t=>t.Format=="stun"
-            ? voice && p.VoiceStun && p.Preview(t.Uri.Host,"Moonlithe.exe").Mode==Route.Direct
-            : domains.FirstOrDefault(x=>t.Uri.Host==x.Domain ||
-            t.Uri.Host.EndsWith("."+x.Domain,StringComparison.Ordinal)).Rule?.Mode==Route.Dpi).ToArray();
+        return WithVoice(All,voice?rtc:null).Where(t=>{
+            if(t.Format=="stun")return voice && (p.OriginalZapret || p.VoiceStun) && p.Preview(t.Uri.Host,"Moonlithe.exe").Mode==Route.Direct;
+            var rule=domains.FirstOrDefault(x=>t.Uri.Host==x.Domain ||
+                t.Uri.Host.EndsWith("."+x.Domain,StringComparison.Ordinal)).Rule;
+            return rule?.Mode==Route.Dpi && (p.OriginalZapret || rule.Strategy==Strategies.Auto);
+        }).ToArray();
     }
 
     internal static Task<ProbeResult[]> Run()=>Run(All,TimeSpan.FromSeconds(10),CancellationToken.None);

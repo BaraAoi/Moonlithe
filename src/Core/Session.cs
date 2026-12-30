@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Moonlithe;
 
-internal sealed record Request(Profile Plan,int Port);
+internal sealed record Request(Profile Plan,int Port,int GentlePort=0);
 
 // The UI stays at desktop privilege. Only the network worker needs UAC.
 // The pipe carries typed rules, never commands, executable paths, or arbitrary sing-box JSON.
@@ -17,14 +17,13 @@ internal sealed class Session : IDisposable
     StreamReader? reader;
     StreamWriter? writer;
     Process? worker;
-    ManagedChild? proxy;
-    int port;
-    bool alternate;
+    ManagedChild? proxy,gentle;
+    int port,gentlePort;
     public bool Active {get;private set;}
     public string Label {get;private set;}="";
     internal string? CurrentStrategy {get;private set;}
     public int NativePid {get;private set;}
-    public bool Healthy => Active && worker is {HasExited:false} && proxy is not {Exited:true};
+    public bool Healthy => Active && worker is {HasExited:false} && proxy is not {Exited:true} && gentle is not {Exited:true};
     static StreamWriter Writer(Stream s)=>new(s,new UTF8Encoding(false),4096,true){AutoFlush=true};
     static StreamReader Reader(Stream s)=>new(s,Encoding.UTF8,false,4096,true);
 
@@ -33,6 +32,9 @@ internal sealed class Session : IDisposable
         if(!Guid.TryParseExact(token,"N",out _))return 1;
         ManagedChild? engine=null, native=null;
         Profile? current=null;
+        var board=new Switchboard();
+        string? activeJson=null;
+        EnginePlan? previous=null;
         async Task Shutdown()
         {
             native?.Dispose();native=null;
@@ -57,6 +59,10 @@ internal sealed class Session : IDisposable
                 var line=await next;
                 if(line==null || line=="stop")break;
                 if(line.Length>1500000)return 5;
+                bool untouched=true;
+                bool rebuild=false;
+                string? changedJson=null;
+                string? oldStrategy=current?.DpiStrategy;
                 try
                 {
                     // Reuse the authenticated worker and the existing tunnel during
@@ -68,25 +74,75 @@ internal sealed class Session : IDisposable
                         var candidate=EnginePlan.Create(current);
                         if(!candidate.Native || candidate.Tunnel!=(engine!=null))throw new InvalidOperationException("Проверь правила.");
                         if(Zapret.IsRunning(native.Process.Id))throw new InvalidOperationException(Zapret.Conflict);
-                        native.Dispose();native=null;
-                        native=await Zapret.Start(candidate);
+                        if(previous==null || !candidate.NativeArgs.SequenceEqual(previous.NativeArgs))
+                        {
+                            untouched=false;
+                            native.Dispose();native=null;
+                            native=await Zapret.Start(candidate);
+                        }
+                        previous=candidate;
                         await output.WriteLineAsync("ok "+native.Process.Id);
                         continue;
                     }
                     var r=JsonSerializer.Deserialize<Request>(line) ?? throw new InvalidDataException("Пустой профиль.");
                     var plan=EnginePlan.Create(r.Plan);
                     if(plan.Tunnel)TunnelGuard.EnsureAvailable();
-                    var json=plan.Tunnel?Routing.Build(plan.Tun,r.Port):null;
+                    var json=plan.Tunnel?Routing.Build(plan.Tun,r.Port,board:board,gentlePort:r.GentlePort):null;
                     if(json!=null)await Engines.Check(json);
                     if(plan.Native && Zapret.IsRunning(native?.Process.Id??0))throw new InvalidOperationException(Zapret.Conflict);
-                    await Shutdown();
-                    if(json!=null)engine=await Engines.StartCore(json);
-                    if(plan.Native)native=await Zapret.Start(plan);
+                    bool keep=engine!=null && json!=null && activeJson!=null && Switchboard.Compatible(activeJson,json);
+                    bool sameFilter=previous!=null && previous.NativeArgs.SequenceEqual(plan.NativeArgs)
+                        && previous.Tunnel==plan.Tunnel && (!plan.Tunnel || keep);
+                    untouched=false;
+                    if(keep)
+                    {
+                        rebuild=true;
+                        await board.Apply(activeJson!,json!);
+                        rebuild=false;
+                        changedJson=json;
+                    }
+                    else if(engine!=null || json!=null)
+                    {
+                        rebuild=true;
+                        await Shutdown();
+                        if(json!=null)engine=await Engines.StartCore(json);
+                    }
+                    if(!sameFilter){native?.Dispose();native=null;}
+                    if(plan.Native && native==null)native=await Zapret.Start(plan);
+                    activeJson=json;previous=plan;
                     current=r.Plan;
                     await output.WriteLineAsync("ok "+(native?.Process.Id??0));
                 }
                 catch(Exception e)
                 {
+                    if(previous!=null && current!=null)
+                    {
+                        if(oldStrategy!=null)current.DpiStrategy=oldStrategy;
+                        if(untouched || e is Switchboard.Unchanged)
+                        {
+                            await output.WriteLineAsync("unchanged "+Engines.Brief(e.Message).ReplaceLineEndings(" "));
+                            continue;
+                        }
+                        // Failed reload of a native module must not take down
+                        // an independent VPN. Restore the last accepted plan.
+                        try
+                        {
+                            if(changedJson!=null && activeJson!=null)
+                            {
+                                try{await board.Apply(changedJson,activeJson);}
+                                catch{rebuild=true;}
+                            }
+                            if(rebuild)await Shutdown();
+                            if(previous.Tunnel && engine==null && activeJson!=null)engine=await Engines.StartCore(activeJson);
+                            if(previous.Native && native==null)native=await Zapret.Start(previous);
+                            if(previous.Tunnel==(engine!=null) && previous.Native==(native!=null))
+                            {
+                                await output.WriteLineAsync("restored "+(native?.Process.Id??0));
+                                continue;
+                            }
+                        }
+                        catch{}
+                    }
                     await output.WriteLineAsync("error "+Engines.Brief(e.Message).ReplaceLineEndings(" "));
                     break;
                 }
@@ -126,24 +182,30 @@ internal sealed class Session : IDisposable
         var plan=EnginePlan.Create(p);
         if(plan.Tunnel)TunnelGuard.EnsureAvailable();
         if(plan.Native && Zapret.IsRunning(NativePid))throw new InvalidOperationException(Zapret.Conflict);
-        bool need=plan.Proxy;
-        bool rotate=need && (proxy==null||proxy.Exited||alternate!=p.AlternateDpi);
-        int nextPort=rotate?Engines.FreePort():port;
-        ManagedChild? replacement=null;
+        bool need=plan.Proxy && !p.AlternateDpi && (plan.Tun.Default==Route.Dpi || plan.Tun.Rules.Any(r=>r.Mode==Route.Dpi && !r.GentleDpi));
+        bool needGentle=plan.Proxy && (p.AlternateDpi || plan.Tun.Rules.Any(r=>r.Mode==Route.Dpi && r.GentleDpi));
+        if(port==0)port=Engines.FreePort();
+        while(gentlePort==0 || gentlePort==port)gentlePort=Engines.FreePort();
+        ManagedChild? first=null,second=null;
+        bool sent=false;
         try
         {
             if(worker==null)await ConnectWorker();
-            if(rotate) replacement=await Task.Run(()=>Engines.StartProxy(nextPort,p.AlternateDpi));
-            await Exchange(JsonSerializer.Serialize(new Request(p,nextPort)),plan);
-            if(!need||rotate){proxy?.Dispose();proxy=replacement;replacement=null;}
-            port=nextPort;
-            alternate=p.AlternateDpi;
+            if(need && (proxy==null || proxy.Exited))first=await Task.Run(()=>Engines.StartProxy(port,false));
+            if(needGentle && (gentle==null || gentle.Exited))second=await Task.Run(()=>Engines.StartProxy(gentlePort,true));
+            var message=JsonSerializer.Serialize(new Request(p,port,gentlePort));
+            if(message.Length>1500000)throw new InvalidDataException("Слишком большой профиль.");
+            sent=true;
+            await Exchange(message,plan);
+            if(!need || first!=null){proxy?.Dispose();proxy=first;first=null;}
+            if(!needGentle || second!=null){gentle?.Dispose();gentle=second;second=null;}
             Active=true;
         }
-        catch
+        catch(Exception e)
         {
-            replacement?.Dispose();
-            await Stop();throw;
+            first?.Dispose();second?.Dispose();
+            if(!Active || sent && e is not Switchboard.Unchanged)await Stop();
+            throw;
         }
     }
 
@@ -151,6 +213,12 @@ internal sealed class Session : IDisposable
     {
         await writer!.WriteLineAsync(message).WaitAsync(TimeSpan.FromSeconds(8));
         var status=await reader!.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(60));
+        if(status?.StartsWith("unchanged ",StringComparison.Ordinal)==true)throw new Switchboard.Unchanged(status[10..]);
+        if(status?.StartsWith("restored ",StringComparison.Ordinal)==true && int.TryParse(status[9..],out int restored))
+        {
+            NativePid=restored;
+            throw new Switchboard.Unchanged("Изменения не прошли проверку. Восстановлено предыдущее подключение.");
+        }
         if(status==null || !status.StartsWith("ok ") || !int.TryParse(status[3..],out var pid) || plan.Native!=(pid>0))
             throw new InvalidOperationException(status?.Replace("error ","")??"Сетевой процесс завершился.");
         NativePid=pid;
@@ -190,5 +258,7 @@ internal sealed class Session : IDisposable
         channel?.Dispose();channel=null; reader=null;writer=null;
         worker?.Dispose();worker=null;
         proxy?.Dispose();proxy=null;
+        gentle?.Dispose();gentle=null;
+        port=gentlePort=0;
     }
 }

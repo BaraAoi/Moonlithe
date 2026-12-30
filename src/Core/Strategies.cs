@@ -19,6 +19,11 @@ internal sealed record Strategy(string Name, string[] DomainQuic, string[] Disco
 internal static class Strategies
 {
     internal const string Auto="Auto", Initial="ALT7";
+    static readonly Lazy<Dictionary<string,string[]>> Originals=new(()=>{
+        using var resource=typeof(Strategies).Assembly.GetManifestResourceStream("original.json")!;
+        return JsonSerializer.Deserialize<Dictionary<string,string[]>>(resource)!;
+    });
+    internal static string[] Original(string name)=>Originals.Value[Get(name).Name].ToArray();
     static readonly Dictionary<string,Strategy> Catalog=Load();
     static Dictionary<string,Strategy> Load()
     {

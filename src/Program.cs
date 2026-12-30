@@ -32,6 +32,16 @@ internal static class Program
             return Session.Serve(args[1],pid).GetAwaiter().GetResult();
 
         if(args is ["--subscriptions"])return ShowSubscriptions();
+        if(args is ["--edge"])
+        {
+            try{return EdgeSites.Run();}
+            catch(Exception e)
+            {
+                MessageBox.Show(e is InvalidOperationException?Engines.Brief(e.Message):"Не удалось открыть отдельное окно. Проверь подписку.",
+                    "Moonlithe · Edge",MessageBoxButton.OK,MessageBoxImage.Warning);
+                return 1;
+            }
+        }
 
         // Explicit handover only. Wait for the user to exit the old UI. Never
         // kill a process, alter its settings, or start a second network worker.
@@ -51,10 +61,10 @@ internal static class Program
         using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Moonlithe.Show");
         if(!first)
         {
-            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.HasRtcProbe",out var _))
+            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.HasModules",out var _))
             {
-                MessageBox.Show("Запущена предыдущая версия Moonlithe. Для перехода на 0.4.1 выбери «Выйти» в меню значка старой версии в трее и снова запусти этот файл. При выходе старые правила отключатся.",
-                    "Moonlithe 0.4.1",MessageBoxButton.OK,MessageBoxImage.Information);
+                MessageBox.Show("Запущена предыдущая версия Moonlithe. Для перехода на 0.5.0 выбери «Выйти» в меню значка старой версии в трее и снова запусти этот файл. При выходе старые правила отключатся.",
+                    "Moonlithe 0.5.0",MessageBoxButton.OK,MessageBoxImage.Information);
                 return 0;
             }
             show.Set();return 0;
@@ -62,6 +72,7 @@ internal static class Program
         using var capable=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasSubscriptions");
         using var strategies=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasStrategySelection");
         using var rtc=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasRtcProbe");
+        using var modules=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasModules");
         try
         {
             var app=new App();app.InitializeComponent();

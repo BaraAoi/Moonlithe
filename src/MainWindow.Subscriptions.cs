@@ -124,14 +124,22 @@ public partial class MainWindow
         if(!preview)LoadSubscription();
         if(brokenSubscription)throw new InvalidDataException("Проверь сохранённую подписку в разделе «Сервер VPN».");
         if(connect)TunnelGuard.EnsureAvailable();
+        plan.ResolvePins(subscription is {Active:true} available?available.Nodes:[]);
         if(subscription is {Active:true} s)
         {
+            foreach(var group in s.Nodes.GroupBy(Profile.NodeKey).Where(g=>g.Count()==1))
+                plan.Pins[group.Key]=group.First();
+            if(plan.Default!=Route.Vpn && plan.Rules.All(r=>r.Mode!=Route.Vpn || r.ServerId!=""))
+            {
+                s.EnsureCurrent();
+                plan.Vless=s.Selected;return true;
+            }
             if(!connect){plan.Vless=s.Selected;return true;}
             Busy(true);
             // During an explicit upgrade keep the last working automatic server
             // on the same connection. Normal starts still check ping freshness.
             bool viaHapp=TunnelGuard.HappActive();
-            bool keep=resume && s.Ping?.Best is int previous && previous==s.Index && s.Ping.ViaHapp==viaHapp;
+            bool keep=(resume || session.Active) && s.Ping?.Best is int previous && previous==s.Index && s.Ping.ViaHapp==viaHapp;
             if(!keep && s.NeedsPing(viaHapp))
             {
                 using var editor=new Mutex(true,SubscriptionStore.EditorLock,out bool first);

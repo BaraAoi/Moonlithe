@@ -220,6 +220,43 @@ internal static partial class Tests
         using var local=await Engines.StartCore(Server(serverPort,node,tls));
         await RoundTrip(serverPort,node,true);
 
+        // Two independent TLS gateways forward to different fixtures. Switch
+        // the pinned target and confirm which fixture receives each request.
+        using(var otherOrigin=new TcpListener(IPAddress.Loopback,0))
+        {
+            otherOrigin.Start();
+            int otherPort=((IPEndPoint)otherOrigin.LocalEndpoint).Port;
+            int secondPort=Engines.FreePort();
+            var other=SubscriptionParser.Parse(Tls("Second test location")).Selected;
+            var config=JsonNode.Parse(Server(secondPort,other,tls))!;
+            config["route"]!["rules"]![0]!["override_port"]=otherPort;
+            using var secondServer=await Engines.StartCore(config.ToJsonString());
+            int input=Engines.FreePort();
+            var switches=new Switchboard();
+            var profile=new Profile{Vless=node,Rules=[Rule.Create("fixture","192.0.2.90",Route.Vpn)]};
+            profile.Pins[Profile.NodeKey(other)]=other;
+            string ClientConfig()
+            {
+                var json=JsonNode.Parse(Routing.Build(profile,0,input,switches))!;
+                foreach(var outbound in json["outbounds"]!.AsArray().Where(o=>o!["type"]!.GetValue<string>()=="vless"))
+                {
+                    outbound!["server"]="127.0.0.1";
+                    outbound["server_port"]=outbound["tag"]!.GetValue<string>()=="v"+Profile.NodeKey(other)?secondPort:serverPort;
+                    outbound["tls"]!["certificate"]=cert;
+                }
+                return json.ToJsonString();
+            }
+            string a=ClientConfig();
+            using var chooser=await Engines.StartCore(a);
+            Check(await Echo(input,"192.0.2.90",port,origin),"automatic VLESS route reaches first fixture");
+            profile.Rules.Single().ServerId=Profile.NodeKey(other);
+            string b=ClientConfig();
+            await switches.Apply(a,b);
+            Check(await Echo(input,"192.0.2.90",port,otherOrigin),"pinned route reaches second fixture");
+            await switches.Apply(b,a);
+            Check(await Echo(input,"192.0.2.90",port,origin),"same core routes back to first fixture");
+        }
+
         int grpcPort=Engines.FreePort();
         var grpc=SubscriptionParser.Parse(Grpc()).Selected;
         var grpcConfig=JsonNode.Parse(Server(grpcPort,grpc,tls))!;

@@ -43,7 +43,7 @@ internal static class Zapret
         public void Dispose(){foreach(var file in locks)file.Dispose();}
     }
 
-    static ManagedChild Launch(EnginePlan plan,bool check)
+    internal static ManagedChild Launch(EnginePlan plan,bool check)
     {
         if(!plan.Native)throw new InvalidOperationException("Нет правил zapret.");
         var bin=Path.Combine(Root,"bin");

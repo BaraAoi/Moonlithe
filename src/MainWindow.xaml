@@ -37,7 +37,8 @@
             <Border BorderThickness="0,1,0,0" Margin="7,12,7,0" Padding="6,17,0,2" BorderBrush="{StaticResource Rim}">
               <StackPanel>
                 <StackPanel Orientation="Horizontal"><Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="#8D95AC" Margin="0,2,8,0"/><TextBlock x:Name="MiniStatus" FontSize="12.5" FontWeight="SemiBold" Text="Выключено"/></StackPanel>
-                <TextBlock Text="Moonlithe  0.4.1" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
+                <TextBlock Text="Moonlithe  0.5.0" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
+                <TextBlock Text="zapret · bol-van / Flowseal" FontSize="10.5" Foreground="#9498AC" Margin="0,4,0,0" ToolTip="Спасибо bol-van за zapret и zapret2, а Flowseal и участникам проекта — за zapret-discord-youtube."/>
               </StackPanel>
             </Border>
         </StackPanel>
@@ -149,6 +150,7 @@
               </DockPanel>
               <TextBlock x:Name="VoiceStatus" TextWrapping="Wrap" Foreground="{StaticResource Warn}" Margin="0,9,0,4"/>
               <TextBlock x:Name="VoiceInfo" Style="{StaticResource Note}"/>
+              <Button Margin="0,10,0,0" HorizontalAlignment="Left" Content="Голос без VPN · ALT7" Click="MediaRoute" ToolTip="Назначить Discord и discord.media режим Анти-DPI. Применяется по кнопке «Применить»."/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" x:Name="StrategyReport" Margin="0,0,0,14" Visibility="Collapsed">
@@ -167,6 +169,18 @@
                 <TextBlock Style="{StaticResource Note}" Margin="0,7,0,14" Text="Проверим Discord, голосовой шлюз из локального журнала, YouTube и UDP через STUN Google. Без входа в аккаунт и записи звука."/>
                 <Button Style="{StaticResource Primary}" Content="Проверить подключение" x:Name="ServiceButton" Click="ServiceClick" HorizontalAlignment="Left"/>
                 <TextBlock Style="{StaticResource Note}" x:Name="ServiceResult" Margin="0,12,0,0" Visibility="Collapsed"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Margin="0,15,0,0">
+              <StackPanel>
+                <TextBlock Text="Яндекс и ANANTA" Style="{StaticResource H2}"/>
+                <TextBlock Style="{StaticResource Note}" Margin="0,7,0,12" Text="Проверим поиск по слову test и сайт ANANTA в чистом WebView2. Отдельное окно Edge использует выбранный сервер VLESS только для двух шаблонов. Оно не меняет настройки Windows."/>
+                <WrapPanel>
+                  <Button x:Name="SiteButton" Click="CheckSites" Content="Проверить сайты" Margin="0,0,8,4"/>
+                  <Button Click="AddSites" Content="Добавить правила VPN" Margin="0,0,8,4"/>
+                  <Button Click="OpenSites" Content="Открыть в отдельном Edge" Margin="0,0,0,4"/>
+                </WrapPanel>
+                <TextBlock x:Name="SiteStatus" Style="{StaticResource Note}" Visibility="Collapsed" Margin="0,8,0,0"/>
               </StackPanel>
             </Border>
             <Border Style="{StaticResource Card}" Margin="0,15,0,0">
@@ -210,6 +224,8 @@
                  <TextBlock Style="{StaticResource H2}" Text="Анти-DPI   ·   zapret"/>
                </DockPanel>
                <TextBlock Style="{StaticResource Note}" Text="При включении правил автовыбор сравнивает 24 стратегии на выбранных сервисах Discord и YouTube. Вручную можно закрепить одну стратегию и пропустить тест." Margin="0,0,0,14"/>
+               <CheckBox x:Name="OriginalOption" Content="Полный профиль zapret-discord-youtube 2.0.0" Click="OptionsClick"/>
+               <TextBlock Style="{StaticResource Note}" Text="Общие списки сайтов и IP из оригинальной сборки. Может затронуть прямые подключения. Выбор стратегии по правилам действует только при выключенном полном профиле." Margin="0,5,0,14"/>
                <CheckBox x:Name="StunOption" Content="Обрабатывать STUN для голоса Discord" Click="OptionsClick"/>
                <TextBlock Style="{StaticResource Note}" Text="Автовыбор проверит UDP через STUN Google. Фильтр также может затронуть STUN других приложений на тех же портах." Margin="0,5,0,14"/>
                <CheckBox x:Name="AltOption" Content="Использовать только ByeDPI для Анти-DPI" Click="OptionsClick"/>
@@ -262,18 +278,44 @@
       </Border>
     </Border>
     <Border Grid.ColumnSpan="2" Background="#C0090912" x:Name="Overlay" Visibility="Collapsed" WindowChrome.IsHitTestVisibleInChrome="True">
-        <Border Style="{StaticResource Card}" Width="510" VerticalAlignment="Center" Padding="26" KeyboardNavigation.TabNavigation="Cycle">
+        <Border Style="{StaticResource Card}" Width="820" VerticalAlignment="Center" Padding="20" KeyboardNavigation.TabNavigation="Cycle">
+          <DockPanel>
+            <StackPanel Width="235" Margin="0,0,22,0" DockPanel.Dock="Left">
+                <TextBlock Text="Добавить в один клик" Style="{StaticResource H2}" Margin="0,2,0,12"/>
+                <UniformGrid Columns="2">
+                    <Button x:Name="SitesTab" Content="Сайты" Padding="4,7" Click="CatalogTab"/>
+                    <Button x:Name="AppsTab" Content="Программы" Margin="5,0,0,0" Padding="4,7" Click="CatalogTab"/>
+                </UniformGrid>
+                <TextBox x:Name="PresetSearch" TextChanged="CatalogSearch" Padding="6,5" Margin="0,10,0,6" ToolTip="Поиск по названию или адресу"/>
+                <ScrollViewer Height="294" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PresetItems"/></ScrollViewer>
+                <TextBlock x:Name="CatalogHint" Style="{StaticResource Note}" Margin="0,8,0,0"/>
+            </StackPanel>
             <StackPanel>
                 <DockPanel><Button DockPanel.Dock="Right" Content="&#xE8BB;" Style="{StaticResource IconButton}" Click="CancelClick" ToolTip="Отмена"/><TextBlock Text="Новое правило" x:Name="EditTitle" Style="{StaticResource H2}"/></DockPanel>
                 <TextBlock Text="Название" FontWeight="SemiBold" Margin="0,15,0,6"/>
-                <TextBox x:Name="EditName" MaxLength="48" Padding="6,5"/>
+                <TextBox x:Name="EditName" TextChanged="CatalogSearch" MaxLength="48" Padding="6,5"/>
                 <DockPanel Margin="0,13,0,6">
                     <Button DockPanel.Dock="Right" Content="Выбрать .exe" Click="PickApp" Padding="10,4"/>
                     <TextBlock Text="Домены, IP и программы" FontWeight="SemiBold"/>
                 </DockPanel>
-                <TextBox x:Name="EditTargets" Padding="6,5" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" Height="105" MaxLength="16384" VerticalScrollBarVisibility="Auto"/>
+                <TextBox x:Name="EditTargets" TextChanged="TargetsChanged" Padding="6,5" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" Height="74" MaxLength="16384" VerticalScrollBarVisibility="Auto"/>
                 <TextBlock Style="{StaticResource Note}" Margin="0,6,0,12" Text="По одному в строке, например example.org или Discord.exe. Учитываются поддомены и все процессы с таким именем."/>
                 <local:ModePicker x:Name="EditMode" HorizontalAlignment="Left"/>
+                <StackPanel x:Name="ServerChoice">
+                  <TextBlock Text="Сервер VPN" Margin="0,10,0,4"/>
+                  <ComboBox x:Name="EditServer" Style="{StaticResource RuleOption}" DisplayMemberPath="Label" SelectedValuePath="Key"/>
+                </StackPanel>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel x:Name="StrategyChoice">
+                    <TextBlock Text="Стратегия zapret · сайты" Margin="0,10,0,4"/>
+                    <ComboBox x:Name="EditStrategy" Style="{StaticResource RuleOption}" DisplayMemberPath="Label" SelectedValuePath="Key"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" x:Name="AppChoice" Width="225" Margin="8,0,0,0">
+                    <TextBlock Text="Профиль ByeDPI · .exe и IP" Margin="0,10,0,4"/>
+                    <ComboBox x:Name="EditAppStrategy" Style="{StaticResource RuleOption}" DisplayMemberPath="Label" SelectedValuePath="Key"/>
+                  </StackPanel>
+                </Grid>
                 <TextBlock x:Name="EditHint" Margin="0,9,0,16" Style="{StaticResource Note}" MinHeight="40"/>
                 <DockPanel>
                     <Button x:Name="RemoveRule" Content="Удалить" Click="RemoveClick" Foreground="#FFB1BE" Background="Transparent" Padding="3,7"/>
@@ -283,6 +325,7 @@
                     </StackPanel>
                 </DockPanel>
             </StackPanel>
+          </DockPanel>
         </Border>
     </Border>
  </Grid>

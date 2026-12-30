@@ -33,7 +33,9 @@ public partial class MainWindow
     {
         StrategyButton.Content=(settings.DpiStrategy==Strategies.Auto?"Автовыбор":settings.DpiStrategy)+"    ▾";
         StunOption.IsChecked=settings.VoiceStun;
-        StunOption.IsEnabled=StrategyButton.IsEnabled=!settings.AlternateDpi;
+        OriginalOption.IsChecked=settings.OriginalZapret;
+        OriginalOption.IsEnabled=StrategyButton.IsEnabled=!settings.AlternateDpi;
+        StunOption.IsEnabled=!settings.OriginalZapret && !settings.AlternateDpi;
     }
 
     void OpenStrategies(object sender,RoutedEventArgs e)
@@ -119,6 +121,12 @@ public partial class MainWindow
         bool discord=plan.Rules.Any(r=>r.Mode==Route.Dpi && r.Domains.Contains("discord.com")
             && r.Apps.Contains("Discord.exe",StringComparer.OrdinalIgnoreCase));
         var tests=ServiceProbe.ForProfile(plan,discord && plan.DpiStrategy==Strategies.Auto && !plan.AlternateDpi?DiscordRtc.Read():null);
+        if(session.Active && !retry && session.CurrentStrategy is string active && Strategies.Names.Contains(active))
+        {
+            if(plan.DpiStrategy==Strategies.Auto)plan.DpiStrategy=active;
+            await session.Apply(plan);
+            return "Изменения применены. Повторный подбор доступен в разделе «Проверка».";
+        }
         if(tests.Length==0)
         {
             if(retry)return "Нет активных доменов Discord или YouTube для подбора.";

@@ -15,6 +15,19 @@ public sealed class Rule
     public string[] Apps { get; set; } = [];
     public Route Mode { get; set; }
     public string[] Addresses { get; set; } = [];
+    public string Strategy {get;set;}=Strategies.Auto;
+    public string ServerId {get;set;}="";
+    public bool GentleDpi {get;set;}
+
+    internal Rule CheckedCopy()
+    {
+        Strategies.Get(Strategy);
+        if(ServerId==null || ServerId!="" && !Regex.IsMatch(ServerId,@"\A[A-F0-9]{64}\z"))
+            throw new InvalidDataException("Некорректный выбор сервера.");
+        var copy=Create(Name,string.Join("\n",Targets()),Mode);
+        copy.Strategy=Strategy;copy.ServerId=ServerId;copy.GentleDpi=GentleDpi;
+        return copy;
+    }
 
     [JsonIgnore] public string Summary => string.Join("  ·  ", Apps.Concat(Domains).Concat(Addresses).Take(2))
         + (Apps.Length + Domains.Length + Addresses.Length > 2 ? $"  +{Apps.Length+Domains.Length+Addresses.Length-2}" : "");
@@ -89,6 +102,7 @@ public sealed class Settings
     public bool CloseToTray { get; set; } = true;
     public bool AlternateDpi { get; set; }
     public bool StartHidden { get; set; }
+    public bool OriginalZapret {get;set;}
     public string DpiStrategy {get;set;} = Strategies.Auto;
     public bool VoiceStun {get;set;} = true;
 
@@ -125,13 +139,26 @@ public sealed class Settings
 
     public Profile Profile(bool includeKeys = true) => new Profile {
         Default = Default, Rules = Rules.ToList(), AlternateDpi = AlternateDpi,
-        DpiStrategy=DpiStrategy, VoiceStun=VoiceStun,
+        DpiStrategy=DpiStrategy, VoiceStun=VoiceStun, OriginalZapret=OriginalZapret,
         Vpn = includeKeys && Server is not null ? Vault.Open(Server) : null
     }.Validated();
 }
 
 public sealed class Profile
 {
+    public bool OriginalZapret {get;set;}
+    public Dictionary<string,VlessNode> Pins {get;set;}=new();
+    internal static string NodeKey(VlessNode node)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(node.SelectionKey)));
+    internal void ResolvePins(IEnumerable<VlessNode> nodes)
+    {
+        Pins.Clear();
+        foreach(var key in Rules.Where(r=>r.Mode==Route.Vpn && r.ServerId!="").Select(r=>r.ServerId).Distinct())
+        {
+            var matches=nodes.Where(n=>NodeKey(n)==key).Take(2).ToArray();
+            if(matches.Length!=1)throw new InvalidDataException("У закреплённого сервера нет однозначного совпадения. Выбери сервер заново в правиле.");
+            Pins[key]=matches[0];
+        }
+    }
     public string DpiStrategy {get;set;} = Strategies.Auto;
     public bool VoiceStun {get;set;} = true;
     public Route Default { get; set; }
@@ -146,7 +173,13 @@ public sealed class Profile
         if (!Enum.IsDefined(Default) || Rules.Count>256) throw new InvalidDataException("Допустимо до 256 правил.");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var map = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-        Rules = Rules.Select(r => Rule.Create(r.Name, string.Join("\n", r.Targets()),r.Mode)).ToList();
+        Rules = Rules.Select(r=>r.CheckedCopy()).ToList();
+        if(Pins.Count>256)throw new InvalidDataException("Слишком много серверов.");
+        foreach(var entry in Pins)
+        {
+            entry.Value.Validate();
+            if(NodeKey(entry.Value)!=entry.Key)throw new InvalidDataException("Сервер изменился.");
+        }
         foreach(var rule in Rules)
         {
             if (!names.Add(rule.Name)) throw new InvalidDataException($"Название «{rule.Name}» уже занято.");

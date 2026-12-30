@@ -119,7 +119,7 @@ internal static class SubscriptionClient
         using var client=new HttpClient(testHandler??Transport()){Timeout=TimeSpan.FromSeconds(18),
             MaxResponseContentBufferSize=SubscriptionParser.MaxBytes};
         using var request=new HttpRequestMessage(HttpMethod.Get,uri);
-        request.Headers.UserAgent.ParseAdd("Moonlithe/0.4.1 (Windows; sing-box/1.14.12)");
+        request.Headers.UserAgent.ParseAdd("Moonlithe/0.5.0 (Windows; sing-box/1.14.12)");
         request.Headers.Accept.ParseAdd("application/json, text/plain, */*;q=0.1");
         // New installation identifier, scoped to this origin. Never read or imitate Happ's HWID.
         if(sendDevice)request.Headers.Add("x-hwid",SubscriptionStore.DeviceFor(uri));

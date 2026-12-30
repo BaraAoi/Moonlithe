@@ -58,6 +58,7 @@ internal static partial class Tests
     }
     private static partial async Task Network()
     {
+        await ModuleSwitch();
         await SubscriptionNetwork();
         int side=Engines.FreePort();
         using var dpi=await Engines.StartProxy(side,false);

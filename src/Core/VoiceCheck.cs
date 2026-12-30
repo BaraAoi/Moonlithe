@@ -20,13 +20,14 @@ internal sealed class VoiceCheck : IDisposable
         catch(Exception) when(!cancel.IsCancellationRequested){return null;}
     }
 
-    internal static async Task<VoiceCheck> Create(CancellationToken cancel)
+    internal static async Task<VoiceCheck> Create(CancellationToken cancel,int testPort=0)
     {
         var check=new VoiceCheck();
         try
         {
             string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Moonlithe","RTC");
-            var env=await CoreWebView2Environment.CreateAsync(null,folder).WaitAsync(TimeSpan.FromSeconds(15),cancel);
+            var parameters=testPort==0?null:new CoreWebView2EnvironmentOptions("--proxy-server=http://127.0.0.1:"+testPort);
+            var env=await CoreWebView2Environment.CreateAsync(null,testPort==0?folder:folder+"-diagnostic",parameters).WaitAsync(TimeSpan.FromSeconds(20),cancel);
             var options=env.CreateCoreWebView2ControllerOptions();
             options.IsInPrivateModeEnabled=true;
             check.controller=await env.CreateCoreWebView2ControllerAsync(check.host.Handle,options);

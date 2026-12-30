@@ -14,7 +14,7 @@ internal sealed record EnginePlan(Profile Tun, string[] NativeArgs, string? Stra
     {
         source.Validated();
         if(source.AlternateDpi || !source.Uses(Route.Dpi))return new(source,[]);
-        var tun=new Profile {Default=source.Default,Vpn=source.Vpn,Vless=source.Vless};
+        var tun=new Profile {Default=source.Default,Vpn=source.Vpn,Vless=source.Vless,Pins=source.Pins};
         var listed=new List<string>();
         bool voice=false;
         foreach(var r in source.Rules)
@@ -25,6 +25,12 @@ internal sealed record EnginePlan(Profile Tun, string[] NativeArgs, string? Stra
             // winws2 in this release cannot match arbitrary Windows process names.
             bool discord=r.Domains.Contains("discord.com") && r.Apps.Contains("Discord.exe",StringComparer.OrdinalIgnoreCase);
             voice|=discord;
+            // A live selector can route the web part to winws2 and the
+            // executable remainder to ByeDPI without splitting the rule.
+            if(source.Vless!=null && !discord && (r.Apps.Length>0 || r.Addresses.Length>0))
+            {
+                tun.Rules.Add(r);continue;
+            }
             bool IsService(string name)=>discord && name.Equals("Discord.exe",StringComparison.OrdinalIgnoreCase);
             tun.Rules.Add(new Rule{Name=r.Name,Mode=Route.Direct,Domains=r.Domains,Apps=r.Apps.Where(IsService).ToArray()});
             var rest=r.Apps.Where(a=>!IsService(a)).ToArray();
@@ -32,14 +38,38 @@ internal sealed record EnginePlan(Profile Tun, string[] NativeArgs, string? Stra
             {
                 string name="app-"+tun.Rules.Count;
                 while(source.Rules.Concat(tun.Rules).Any(x=>x.Name.Equals(name,StringComparison.OrdinalIgnoreCase))) name+="-";
-                tun.Rules.Add(new Rule{Name=name,Mode=Route.Dpi,Apps=rest,Addresses=r.Addresses});
+                tun.Rules.Add(new Rule{Name=name,Mode=Route.Dpi,Apps=rest,Addresses=r.Addresses,GentleDpi=r.GentleDpi});
             }
         }
         if(listed.Count==0)return new(source,[]);
         var strategy=Strategies.Get(source.DpiStrategy);
-        var args=Arguments(source,listed,voice,strategy);
+        var args=source.OriginalZapret?Strategies.Original(strategy.Name):Scoped(source,listed,voice,strategy);
         if(args.Sum(s=>s.Length+3)>30000)throw new InvalidDataException("Список доменов слишком длинный для zapret. Сократи его или выбери ByeDPI в настройках.");
         return new(tun.Validated(),args,strategy.Name);
+    }
+
+    static string[] Scoped(Profile p,List<string> listed,bool voice,Strategy fallback)
+    {
+        var groups=p.Rules.Where(r=>r.Mode==Route.Dpi && r.Domains.Length>0)
+            .GroupBy(r=>r.Strategy==Strategies.Auto?fallback.Name:r.Strategy).ToArray();
+        if(groups.Length==1)return Arguments(p,listed,voice,Strategies.Get(groups[0].Key));
+        var header=Arguments(p,listed,voice,fallback).TakeWhile(a=>!a.StartsWith("--name=")).Where(a=>!a.StartsWith("--blob=")).ToList();
+        List<string> blocks=[];
+        foreach(var group in groups.OrderByDescending(g=>g.SelectMany(r=>r.Domains).Max(x=>x.Length)))
+        {
+            var strategy=Strategies.Get(group.Key);
+            var targets=group.SelectMany(r=>r.Domains).ToList();
+            var parts=Arguments(p,targets,voice && targets.Contains("discord.com"),strategy);
+            foreach(var option in parts.TakeWhile(x=>!x.StartsWith("--name=")))
+                if(!option.StartsWith("--wf-tcp-out=") && !option.StartsWith("--wf-udp-out=") && !option.StartsWith("--blob=") && !header.Contains(option))
+                    header.Add(option);
+            if(strategy.Zero!=null)header.Add("--blob=z"+blocks.Count+":"+strategy.Zero);
+            var suffix=blocks.Count;
+            if(blocks.Count!=0)blocks.Add("--new");
+            blocks.AddRange(parts.SkipWhile(a=>!a.StartsWith("--name=")).Select(a=>a.StartsWith("--lua-desync=")?
+                a.Replace("=zero4","=z"+suffix):a));
+        }
+        return [..header,..blocks];
     }
 
     // Flowseal 2.0.0. Keep YouTube WS on the baseline and the previously shipped
@@ -70,7 +100,7 @@ internal sealed record EnginePlan(Profile Tun, string[] NativeArgs, string? Stra
             "--lua-init=@..\\lua\\wssize-compensate.lua","--lua-init=@..\\lua\\wssize-retry.lua"]);
         args.AddRange(["--lua-init=@..\\lua\\blobs.lua","--lua-init=@..\\lua\\zapret-lib.lua",
             "--lua-init=@..\\lua\\zapret-antidpi.lua","--lua-init=@..\\lua\\quic-upgrade.lua"]);
-        var exceptions=p.Domains().Where(x=>x.Rule.Mode!=Route.Dpi).Select(x=>x.Domain).ToArray();
+        var exceptions=p.Domains().Where(x=>x.Rule.Mode!=Route.Dpi || !selected.Contains(x.Domain)).Select(x=>x.Domain).ToArray();
         void Add(string name,string filter,IEnumerable<string> targets,params string[] actions)
         {
             // Targets with different exclusion sets must use separate profiles.

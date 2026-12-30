@@ -20,6 +20,18 @@ internal static partial class Tests
 
     static async Task Alt7Parse()
     {
+        var defaults=Settings.Factory().Profile();
+        defaults.OriginalZapret=true;
+        foreach(var name in Strategies.Names)
+        {
+            defaults.DpiStrategy=name;
+            await Zapret.Validate(EnginePlan.Create(defaults));
+            Check(true,"upstream "+name);
+        }
+        defaults.OriginalZapret=false;
+        defaults.Rules[0].Strategy="ALT7";
+        defaults.Rules[1].Strategy="FAKE TLS AUTO";
+        await Zapret.Validate(EnginePlan.Create(defaults));
         foreach(var (name,p) in Variants())
         {
             foreach(var strategy in Strategies.Names)

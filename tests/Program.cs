@@ -27,7 +27,9 @@ internal static partial class Tests
         {
             if(args is ["--network",var token,var id] && int.TryParse(id,out int pid))
                 return Session.Serve(token,pid).GetAwaiter().GetResult();
-            if(args.Contains("--voice")) VoiceLive();
+            if(args is ["--bound-filter",var iface,var port,var remote])
+                return BoundFilter(int.Parse(iface),int.Parse(port),int.Parse(remote)).GetAwaiter().GetResult();
+            if(args.Contains("--voice") || args.Contains("--voice-direct") || args.Contains("--web")) VoiceLive(args.Contains("--voice-direct"),args.Contains("--original"),args.Contains("--web"),args.Contains("--vpn"));
             else if(args.Contains("--services")) CheckServices().GetAwaiter().GetResult();
             else if(args.Contains("--alt7-live")) Live().GetAwaiter().GetResult();
             else if(args.Contains("--alt7-parse")) Alt7Parse().GetAwaiter().GetResult();
@@ -41,13 +43,15 @@ internal static partial class Tests
             return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
-    static void VoiceLive()
+    static void VoiceLive(bool direct,bool original,bool web,bool vpn)
     {
         var app=new App();app.InitializeComponent();
         Exception? error=null;
         app.Startup+=async (_,_)=>{
             try
             {
+                if(web){await WebTest(vpn,original);return;}
+                if(direct){await DirectVoice(original);return;}
                 var recent=DiscordRtc.Read();
                 Console.WriteLine(recent.Description);
                 var address=recent.Endpoint??throw new InvalidOperationException("No recent voice endpoint");
@@ -94,6 +98,7 @@ internal static partial class Tests
         w.FindBox.Text="";
         w.OpenEdit(null);w.EditName.Text="My server";w.EditTargets.Text="example.org\nZen.exe";
         Snap("add");
+        Snap("add-compact",896,586);
         var save=FindButton(w.Overlay,"Сохранить")!;
         save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(state.Rules.First().Name=="My server" && state.Rules.Count==7,"save in rule editor");
@@ -124,6 +129,18 @@ internal static partial class Tests
         w.ShowPage(2);
         w.ShowSelection(new DpiSelection(sample,[sample],[sample]),false);
         Snap("result");
+        w.ShowPage(0);
+        w.OpenEdit(null);
+        FindButton(w.PresetItems,"Ями Аниме")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(state.Rules.First().Domains.Contains("yummyani.me") && !w.Overlay.IsVisible,"one-click template");
+        w.OpenEdit(null);
+        w.AppsTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(w.EditMode.Value==Route.Vpn && w.ServerChoice.Visibility==Visibility.Visible,"application picker defaults to VPN");
+        FindButton(w.EditMode,Ui.Label(Route.Dpi))!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        w.EditStrategy.SelectedValue="ALT7";w.EditAppStrategy.SelectedValue="gentle";
+        FindButton(w.PresetItems,"Roblox · с сайтами")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(state.Rules.First().Apps.Contains("RobloxPlayerBeta.exe") && state.Rules.First().GentleDpi &&
+            state.Rules.First().Strategy=="ALT7","application with individual zapret and ByeDPI settings");
         var editor=new SubscriptionWindow(null,(Demo() with {Automatic=true}).WithPing(DemoPings()),true);
         root=(FrameworkElement)editor.Content;
         Snap("subscriptions",896,768);
