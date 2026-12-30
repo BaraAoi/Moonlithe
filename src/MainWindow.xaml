@@ -37,7 +37,7 @@
             <Border BorderThickness="0,1,0,0" Margin="7,12,7,0" Padding="6,17,0,2" BorderBrush="{StaticResource Rim}">
               <StackPanel>
                 <StackPanel Orientation="Horizontal"><Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="#8D95AC" Margin="0,2,8,0"/><TextBlock x:Name="MiniStatus" FontSize="12.5" FontWeight="SemiBold" Text="Выключено"/></StackPanel>
-                <TextBlock Text="Moonlithe  0.5.1" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
+                <TextBlock Text="Moonlithe  0.5.2" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
                 <TextBlock Text="zapret · bol-van / Flowseal" FontSize="10.5" Foreground="#9498AC" Margin="0,4,0,0" ToolTip="Спасибо bol-van за zapret и zapret2, а Flowseal и участникам проекта — за zapret-discord-youtube."/>
               </StackPanel>
             </Border>
@@ -166,7 +166,7 @@
           <Border Style="{StaticResource Card}">
             <StackPanel>
                 <TextBlock Text="Discord и YouTube" Style="{StaticResource H2}"/>
-                <TextBlock Style="{StaticResource Note}" Margin="0,7,0,14" Text="Проверим Discord, голосовой шлюз из локального журнала, YouTube и UDP через STUN Google. Без входа в аккаунт и записи звука."/>
+                <TextBlock Style="{StaticResource Note}" Margin="0,7,0,14" Text="Проверим Discord, голосовой шлюз, UDP и главную YouTube в приватном окне WebView2. Без входа в аккаунт и записи звука. Воспроизведение видео не проверяется."/>
                 <Button Style="{StaticResource Primary}" Content="Проверить подключение" x:Name="ServiceButton" Click="ServiceClick" HorizontalAlignment="Left"/>
                 <TextBlock Style="{StaticResource Note}" x:Name="ServiceResult" Margin="0,12,0,0" Visibility="Collapsed"/>
               </StackPanel>

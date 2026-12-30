@@ -28,12 +28,12 @@ internal sealed class PingTest
     internal PingTest(int port)=>this.port=port;
     static string Tag(int i)=>"probe-"+i;
 
-    internal string Configuration(IReadOnlyList<VlessNode> nodes)
+    internal string Configuration(IReadOnlyList<VlessNode> nodes,bool youtube=false)
     {
         if(nodes.Count is <1 or >SubscriptionParser.MaxNodes)throw new InvalidDataException("Проверь список серверов.");
         var rules=new List<object>();
         for(int i=0;i<nodes.Count;i++)
-            rules.Add(new {auth_user=new[]{Tag(i)},network="tcp",domain="www.gstatic.com",port=443,
+            rules.Add(new {auth_user=new[]{Tag(i)},network="tcp",domain=youtube?new[]{"www.youtube.com","i.ytimg.com"}:new[]{"www.gstatic.com"},port=443,
                 action="route",outbound=Tag(i)});
         rules.Add(new {action="reject"});
         return JsonSerializer.Serialize(new{
@@ -94,6 +94,75 @@ internal sealed class PingTest
     internal static int[] Priority(Subscription sub,bool viaHapp)=>
         sub.Ping is {Best:not null} p && p.ViaHapp==viaHapp && p.Checked<=DateTimeOffset.UtcNow
         ?p.Order().Where(i=>p.Ms[i]>0).Take(3).ToArray():[];
+
+    // Keep an explicit server choice intact. A match is only eligible if
+    // all tested addresses use this one YouTube rule and nothing unrelated.
+    internal static Rule? YouTubeRule(Profile p)
+    {
+        var known=Settings.YouTube.Split(',');
+        Rule? Match(string host)=>p.Domains().FirstOrDefault(d=>host==d.Domain ||
+            host.EndsWith("."+d.Domain,StringComparison.Ordinal)).Rule;
+        var r=Match("www.youtube.com");
+        return r is {Mode:Route.Vpn,ServerId:"",Apps.Length:0,Addresses.Length:0} &&
+            Match("i.ytimg.com")==r && r.Domains.All(known.Contains)?r:null;
+    }
+
+    internal static async Task<bool> VideoSample(HttpClient client,CancellationToken cancel)
+    {
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        limit.CancelAfter(TimeSpan.FromSeconds(6));
+        try
+        {
+            foreach(var address in new[]{"https://www.youtube.com/generate_204",
+                "https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg","https://www.youtube.com/generate_204"})
+            {
+                using var response=await client.GetAsync(address,HttpCompletionOption.ResponseHeadersRead,limit.Token);
+                if(address.EndsWith("204"))
+                {
+                    if(response.StatusCode!=HttpStatusCode.NoContent)return false;
+                }
+                else
+                {
+                    if(response.StatusCode!=HttpStatusCode.OK || response.Content.Headers.ContentType?.MediaType!="image/jpeg")return false;
+                    using var stream=await response.Content.ReadAsStreamAsync(limit.Token);
+                    byte[] signature=new byte[3];
+                    await stream.ReadExactlyAsync(signature,limit.Token);
+                    if(signature[0]!=255 || signature[1]!=216 || signature[2]!=255)return false;
+                }
+            }
+            return true;
+        }
+        catch(Exception ex) when(ex is IOException or HttpRequestException or SocketException or OperationCanceledException)
+        {cancel.ThrowIfCancellationRequested();return false;}
+    }
+
+    internal static async Task<string?> VideoServer(Subscription sub,CancellationToken cancel)
+    {
+        sub.EnsureCurrent();
+        var candidates=Priority(sub,TunnelGuard.HappActive()).Select(i=>sub.Nodes[i])
+            .Where(n=>sub.Nodes.Count(other=>Profile.NodeKey(other)==Profile.NodeKey(n))==1).ToArray();
+        if(candidates.Length==0)return null;
+        var test=new PingTest(Engines.FreePort());
+        using var core=await Engines.StartCore(test.Configuration(candidates,true));
+        using var life=CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        async Task<bool> Probe(int i)
+        {
+            using var client=test.Client(i);
+            return await VideoSample(client,life.Token);
+        }
+        var checks=Enumerable.Range(0,candidates.Length).Select(Probe).ToArray();
+        try
+        {
+            for(int i=0;i<checks.Length;i++)
+                if(await checks[i])return Profile.NodeKey(candidates[i]);
+            return null;
+        }
+        finally
+        {
+            life.Cancel();
+            try{await Task.WhenAll(checks);}catch(OperationCanceledException){}
+        }
+    }
 
     internal static async Task<PingReport> Run(Subscription sub,IProgress<PingResult>? progress,CancellationToken cancel,
         bool automatic=false,Action? fallback=null)

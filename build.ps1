@@ -70,10 +70,10 @@ try {
             if ($LASTEXITCODE) {throw 'Network tests failed'}
         }
     }
-    $dist = 'Release/Moonlithe-0.5.1'
+    $dist = 'Release/Moonlithe-0.5.2'
     dotnet publish src/Moonlithe.csproj -c Release --self-contained false -o $dist
     if ($LASTEXITCODE) { throw 'Publish failed' }
-    $zip = 'Release/Moonlithe-0.5.1-win-x64.zip'
+    $zip = 'Release/Moonlithe-0.5.2-win-x64.zip'
     # Package an explicit file list so a local config or .conf can never be distributed.
     $files = @('Moonlithe.exe','Moonlithe.dll','Moonlithe.deps.json','Moonlithe.runtimeconfig.json','README.md',
         'Microsoft.Web.WebView2.Core.dll','runtimes/win-x64/native/WebView2Loader.dll','engine/WebView2.LICENSE','engine/WebView2.NOTICE',

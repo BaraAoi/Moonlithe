@@ -120,7 +120,7 @@ public partial class MainWindow
         {
             if(plan.DpiStrategy==Strategies.Auto)plan.DpiStrategy=active;
             await session.Apply(plan);
-            return "Изменения применены. Повторный подбор доступен в разделе «Проверка».";
+            return null;
         }
         if(tests.Length==0)
         {
@@ -171,10 +171,7 @@ public partial class MainWindow
             }
             if(winner.Services==0)
                 throw new InvalidOperationException("Основные адреса не прошли повторную проверку. Правила выключены. Подробности в разделе «Проверка». Попробуй выбрать стратегию вручную в настройках.");
-            return "Анти-DPI   ·   "+winner.Summary+
-                (discord && !winner.VoiceTested?"   ·   Голосовой шлюз не проверен.":"")+
-                (winner.Passed<tests.Length?"   ·   Часть проверок не прошла. См. «Проверка».":"   ·   Подробнее в разделе «Проверка».")+
-                (happ?" При замерах работал Happ.":"");
+            return winner.Passed<tests.Length?"Часть проверок не прошла. Подробнее в разделе «Проверка».":null;
         }
         catch
         {

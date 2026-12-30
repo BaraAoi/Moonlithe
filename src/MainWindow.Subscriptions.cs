@@ -11,6 +11,8 @@ public partial class MainWindow
     Subscription? subscription;
     DateTimeOffset retryAfter;
     bool brokenSubscription,editingSubscription,updating;
+    string? videoNode;
+    string? videoWarning;
     bool HasVpn=>!brokenSubscription && (subscription?.Active==true||settings.Server!=null);
 
     void InitSubscriptions()
@@ -120,6 +122,11 @@ public partial class MainWindow
 
     async Task<bool> SelectVpn(Profile plan,bool connect,bool resume=false)
     {
+        if(connect)
+        {
+            videoWarning=null;
+            if(!session.Active || PingTest.YouTubeRule(plan)==null)videoNode=null;
+        }
         if(!plan.Uses(Route.Vpn))return true;
         if(!preview)LoadSubscription();
         if(brokenSubscription)throw new InvalidDataException("Проверь сохранённую подписку в разделе «Сервер VPN».");
@@ -163,6 +170,19 @@ public partial class MainWindow
                 finally{if(first)editor.ReleaseMutex();}
             }
             plan.Vless=s.Choose();
+            if(s.Automatic && PingTest.YouTubeRule(plan) is {} video)
+            {
+                if(!keep || videoNode==null || !plan.Pins.ContainsKey(videoNode))
+                {
+                    HeroTitle.Text="Проверяю YouTube…";
+                    HeroLine.Text="Соединение и загрузка превью";
+                    try{videoNode=await PingTest.VideoServer(s,lifetime.Token);}
+                    catch(Exception) when(!lifetime.IsCancellationRequested){videoNode=null;}
+                    if(videoNode==null)videoWarning="Серверы не прошли проверку YouTube. Для него оставлен общий VPN.";
+                }
+                if(videoNode!=null)video.ServerId=videoNode;
+            }
+            else videoNode=null;
         }
         else if(settings.Server!=null)plan.Vpn=Vault.Open(settings.Server);
         else if(connect && !Confirm("Сервер VPN не добавлен. Пока правила включены, выбранные для VPN подключения будут заблокированы. Продолжить?"))return false;

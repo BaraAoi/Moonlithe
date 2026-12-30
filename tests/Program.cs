@@ -29,7 +29,8 @@ internal static partial class Tests
                 return Session.Serve(token,pid).GetAwaiter().GetResult();
             if(args is ["--bound-filter",var iface,var port,var remote])
                 return BoundFilter(int.Parse(iface),int.Parse(port),int.Parse(remote)).GetAwaiter().GetResult();
-            if(args.Contains("--voice") || args.Contains("--voice-direct") || args.Contains("--web")) VoiceLive(args.Contains("--voice-direct"),args.Contains("--original"),args.Contains("--web"),args.Contains("--vpn"));
+            if(args.Contains("--youtube"))VoiceLive(false,false,false,args.Contains("--vpn"),true);
+            else if(args.Contains("--voice") || args.Contains("--voice-direct") || args.Contains("--web")) VoiceLive(args.Contains("--voice-direct"),args.Contains("--original"),args.Contains("--web"),args.Contains("--vpn"));
             else if(args.Contains("--services")) CheckServices().GetAwaiter().GetResult();
             else if(args.Contains("--alt7-live")) Live().GetAwaiter().GetResult();
             else if(args.Contains("--alt7-parse")) Alt7Parse().GetAwaiter().GetResult();
@@ -43,13 +44,35 @@ internal static partial class Tests
             return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
-    static void VoiceLive(bool direct,bool original,bool web,bool vpn)
+    static void VoiceLive(bool direct,bool original,bool web,bool vpn,bool youtube=false)
     {
         var app=new App();app.InitializeComponent();
         Exception? error=null;
         app.Startup+=async (_,_)=>{
             try
             {
+                if(youtube)
+                {
+                    if(vpn)
+                    {
+                        var stored=new SubscriptionStore().Load()??throw new InvalidOperationException("No subscription");
+                        var single=stored with {Nodes=[stored.Selected],Index=0,Automatic=true,Ping=new PingReport(DateTimeOffset.UtcNow,TunnelGuard.HappActive(),[1])};
+                        using var timeout=new CancellationTokenSource(20000);
+                        Check(await PingTest.VideoServer(single,timeout.Token)==Profile.NodeKey(stored.Selected),"selected server passed YouTube checks");
+                        return;
+                    }
+                    int passed=0;
+                    foreach(var tcp in new[]{false,true,false,true})
+                    {
+                        using var timeout=new CancellationTokenSource(12000);
+                        var clock=System.Diagnostics.Stopwatch.StartNew();
+                        void Ready(){Console.WriteLine($"WebView2 ready {clock.ElapsedMilliseconds} ms");timeout.CancelAfter(16000);}
+                        try{Console.WriteLine($"TCP-only={tcp} {await YouTubeCheck.Home(timeout.Token,tcp,Ready)} {clock.ElapsedMilliseconds} ms");passed++;}
+                        catch(Exception ex){Console.WriteLine($"TCP-only={tcp} {ex.GetType().Name} {(ex is IOException?ex.Message:"")}");}
+                    }
+                    Check(passed==4,"YouTube Chromium 4/4");
+                    return;
+                }
                 if(web){await WebTest(vpn,original);return;}
                 if(direct){await DirectVoice(original);return;}
                 var recent=DiscordRtc.Read();
@@ -93,6 +116,9 @@ internal static partial class Tests
             var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(target));encoder.Save(stream);
         }
         Snap("main");
+        w.Landscape.Active=true;w.Landscape.InvalidateVisual();
+        Snap("moon-on");
+        w.Landscape.Active=false;w.Landscape.InvalidateVisual();
         Check(w.Rows.Children.Count==state.Rules.Count,"all rules displayed");
         w.FindBox.Text="Discord.exe";Check(w.Rows.Children.Count==1,"search by application");
         w.FindBox.Text="";

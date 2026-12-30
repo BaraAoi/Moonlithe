@@ -61,10 +61,10 @@ internal static class Program
         using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Moonlithe.Show");
         if(!first)
         {
-            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.HasModules",out var _))
+            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.HasYouTubeCheck",out var _))
             {
-                MessageBox.Show("Запущена предыдущая версия Moonlithe. Для перехода на 0.5.1 выбери «Выйти» в меню значка старой версии в трее и снова запусти этот файл. При выходе старые правила отключатся.",
-                    "Moonlithe 0.5.1",MessageBoxButton.OK,MessageBoxImage.Information);
+                MessageBox.Show("Запущена предыдущая версия Moonlithe. Для перехода на 0.5.2 выбери «Выйти» в меню значка старой версии в трее и снова запусти этот файл. При выходе старые правила отключатся.",
+                    "Moonlithe 0.5.2",MessageBoxButton.OK,MessageBoxImage.Information);
                 return 0;
             }
             show.Set();return 0;
@@ -73,6 +73,7 @@ internal static class Program
         using var strategies=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasStrategySelection");
         using var rtc=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasRtcProbe");
         using var modules=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasModules");
+        using var youtube=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasYouTubeCheck");
         try
         {
             var app=new App();app.InitializeComponent();

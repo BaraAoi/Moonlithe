@@ -200,7 +200,7 @@ public partial class MainWindow : Window
         string[] titles=["Маршруты","Сервер VPN","Проверка","Настройки"];
         for(int i=0;i<pages.Length;i++)
         {
-            nav[i].Background=i==page?Ui.Color("#2B263F"):Brushes.Transparent;
+            nav[i].Background=i==page?new LinearGradientBrush(Ui.Color("#403461").Color,Ui.Color("#242036").Color,0):Brushes.Transparent;
             nav[i].Foreground=Brush(i==page?"Lilac":"Muted");
             pages[i].Visibility=ShowIf(i==page);
         }
@@ -424,11 +424,11 @@ public partial class MainWindow : Window
             else
             {
                 notice=await ApplyWithSelection(plan);
-                if(session.Active && plan.Vless!=null && subscription is {Automatic:true} s)
-                    notice=notice==null?s.Choice:notice+"\n"+s.Choice;
+                if(plan.Vless!=null && videoWarning!=null)notice=notice==null?videoWarning:notice+"\n"+videoWarning;
             }
             external=Zapret.IsRunning(session.NativePid);
             dirty=false;
+            BuildRows();
         }
         catch(Exception ex)
         {

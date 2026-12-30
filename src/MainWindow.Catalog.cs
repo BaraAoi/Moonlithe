@@ -126,6 +126,10 @@ public partial class MainWindow
 
     string ModuleLabel(Rule rule)
     {
+        if(session.Active && !dirty && rule.Mode==Route.Vpn && rule.ServerId=="" && rule.Domains.Contains("youtube.com") &&
+            videoNode!=null && subscription is {Active:true,Automatic:true} &&
+            subscription.Nodes.FirstOrDefault(n=>Profile.NodeKey(n)==videoNode) is {} chosen)
+            return "Авто · "+chosen.Caption+"  ·  ";
         if(rule.Mode==Route.Dpi && rule.Domains.Length==0)
             return rule.GentleDpi||settings.AlternateDpi?"ByeDPI мягкий  ·  ":"ByeDPI  ·  ";
         if(rule.Mode==Route.Dpi && !settings.OriginalZapret && !settings.AlternateDpi && rule.Strategy!=Strategies.Auto && rule.Domains.Length>0)

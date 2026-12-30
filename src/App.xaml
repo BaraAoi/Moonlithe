@@ -100,6 +100,24 @@
         <Setter Property="Background" Value="Transparent"/><Setter Property="HorizontalContentAlignment" Value="Left"/>
         <Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="Margin" Value="0"/>
         <Setter Property="Height" Value="54"/>
+        <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="Button">
+                <Grid Background="Transparent">
+                    <Border x:Name="Row" Background="{TemplateBinding Background}" CornerRadius="26"
+                            BorderBrush="Transparent" BorderThickness="1" Padding="14,0" SnapsToDevicePixels="True">
+                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                    </Border>
+                </Grid>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Row" Property="Background" Value="#252635"/>
+                        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                    </Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="#7766A1"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Row" Property="Opacity" Value=".78"/></Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Setter.Value></Setter>
     </Style>
     <Style TargetType="TextBox">
         <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="CaretBrush" Value="White"/>

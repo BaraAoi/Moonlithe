@@ -58,7 +58,9 @@ internal static class ServiceProbe
     {
         var tests=WithVoice(All,rtc);
         using var browser=await VoiceCheck.TryCreate(tests,cancel);
-        return await Run(tests,TimeSpan.FromSeconds(10),cancel,browser);
+        var network=Run(tests,TimeSpan.FromSeconds(10),cancel,browser);
+        var page=await YouTubeCheck.Diagnose(cancel);
+        return [..await network,page];
     }
 
     internal static async Task<ProbeResult[]> Run(ServiceTest[] tests,TimeSpan budget,CancellationToken cancel,VoiceCheck? browser=null)
@@ -79,6 +81,12 @@ internal static class ServiceProbe
                     "stun"=>await Stun(test.Uri,timeout.Token),
                     _=>await Http(client,test,timeout.Token)
                 };
+                if(test.Format=="204")
+                {
+                    await Task.Delay(250,timeout.Token);
+                    await Http(client,test,timeout.Token);
+                    detail="HTTP 204 × 2";
+                }
                 return new(test.Name,true,detail,(int)timer.ElapsedMilliseconds);
             }
             catch(OperationCanceledException) when(!cancel.IsCancellationRequested)

@@ -55,6 +55,22 @@ internal static partial class Tests
 
     static async Task PingNetwork()
     {
+        var video=Settings.Factory().Profile();
+        video.Rules[0].Mode=Route.Vpn;
+        Check(PingTest.YouTubeRule(video)==video.Rules[0],"auto video routing for dedicated VPN rule");
+        video.Rules[0].ServerId=Profile.NodeKey(Demo().Nodes[0]);
+        Check(PingTest.YouTubeRule(video)==null,"never change a pinned YouTube server");
+        video.Rules[0].ServerId="";
+        video.Rules.Add(Rule.Create("exception","i.ytimg.com",Route.Direct));
+        Check(PingTest.YouTubeRule(video)==null,"respect YouTube preview exceptions");
+        video.Rules.RemoveAt(video.Rules.Count-1);
+        video.Rules[0].Apps=["browser.exe"];
+        Check(PingTest.YouTubeRule(video)==null,"do not reassign the whole browser");
+        foreach(int failure in new[]{0,1,2,3})
+        {
+            using var videoClient=new HttpClient(new VideoResponse(failure));
+            Check(await PingTest.VideoSample(videoClient,default)==(failure==0),"YouTube check stage "+failure);
+        }
         var ok=new PingResponse();
         using(var client=new HttpClient(ok))
             Check(await PingTest.Sample(client,default)>0 && ok.Calls==3,"three HTTPS samples");
@@ -75,6 +91,7 @@ internal static partial class Tests
 
         var test=new PingTest(Engines.FreePort());
         var json=test.Configuration(Demo().Nodes);
+        await Engines.Check(test.Configuration(Demo().Nodes,true));
         await Engines.Check(json);
         var config=JsonNode.Parse(json)!;
         Check(config["inbounds"]![0]!["listen"]!.ToString()=="127.0.0.1" &&
@@ -117,5 +134,22 @@ internal static partial class Tests
         var values=await Task.WhenAll(right.GetStringAsync(fixture,bound.Token),left.GetStringAsync(fixture,bound.Token));
         await Task.WhenAll(first,second);
         Check(values.SequenceEqual(new[]{"b","a"}),"separate SOCKS credentials actually reach their own test server");
+    }
+
+    sealed class VideoResponse(int failure):HttpMessageHandler
+    {
+        int step;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel)
+        {
+            ++step;
+            if(step==2)
+            {
+                var response=new HttpResponseMessage(HttpStatusCode.OK){
+                    Content=new ByteArrayContent(failure==step?new byte[]{0,1,2}:new byte[]{255,216,255})};
+                response.Content.Headers.ContentType=new("image/jpeg");
+                return Task.FromResult(response);
+            }
+            return Task.FromResult(new HttpResponseMessage(step==failure?HttpStatusCode.BadGateway:HttpStatusCode.NoContent));
+        }
     }
 }

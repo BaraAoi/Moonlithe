@@ -10,7 +10,7 @@ internal sealed record DpiSample(string Strategy,ServiceTest[] Tests,ProbeResult
         +(VoiceTested?(VoicePassed?"   ·   Шлюз ✓":"   ·   Шлюз ×"):"");
     // A thumbnail alone must not outrank a working home page or Discord API.
     internal int Services=>Tests.Zip(Results).GroupBy(pair=>pair.First.Discord).Count(group=>{
-        var main=group.Where(x=>x.First.Format is "page" or "gateway" or "socket" or "rtc").ToArray();
+        var main=group.Where(x=>x.First.Format is "page" or "204" or "gateway" or "socket" or "rtc").ToArray();
         return main.Length>0?main.All(x=>x.Second.Success):group.Any(x=>x.First.Format!="stun" && x.Second.Success);
     });
 }

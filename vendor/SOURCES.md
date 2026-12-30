@@ -1,5 +1,7 @@
 # Components
 
+The night landscape uses the [near side of the Moon, LRO mosaic](https://commons.wikimedia.org/wiki/File:Moon_nearside_LRO.jpg), NASA / GSFC / Arizona State University. Public domain in the United States. The original JPEG is bundled locally and framed and tinted by Moonlithe at display time.
+
 Moonlithe runs the selected upstream programs as separate processes. The release includes the notices in this directory.
 
 - **sing-box 1.14.12**, copyright 2022 nekohasekai, GPL-3.0-or-later with the additional naming condition in [sing-box.LICENSE](sing-box.LICENSE). [Corresponding source, including build scripts](https://github.com/SagerNet/sing-box/tree/v1.14.12) · [source archive](https://github.com/SagerNet/sing-box/archive/refs/tags/v1.14.12.tar.gz) · [upstream binaries](https://github.com/SagerNet/sing-box/releases/tag/v1.14.12) · [GPL text](GPL-3.0.txt). Only sing-box.exe is used. The optional Cronet TLS engine is not used.

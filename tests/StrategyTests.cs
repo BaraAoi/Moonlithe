@@ -52,6 +52,9 @@ internal static partial class Tests
                 "application + native domains "+bundle.Name);
         }
         var all=ServiceProbe.ForProfile(p);
+        var yt=all.Where(t=>!t.Discord).ToArray();
+        var flaky=new DpiSample("ALT7",yt,yt.Select(t=>new ProbeResult(t.Name,t.Format!="204","",1)).ToArray());
+        Check(flaky.Passed>0 && flaky.Services==0,"YouTube HTML without a working connectivity check is insufficient");
         Check(all.Length==8 && all.Any(t=>t.Format=="page") && all.Any(t=>t.Uri.Host=="redirector.googlevideo.com"),"real page and media route included");
         var request=new byte[20];
         request[1]=1;

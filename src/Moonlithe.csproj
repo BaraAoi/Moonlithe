@@ -8,7 +8,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>Moonlithe</AssemblyName>
     <RootNamespace>Moonlithe</RootNamespace>
-    <Version>0.5.1</Version>
+    <Version>0.5.2</Version>
     <ApplicationIcon>Moonlithe.ico</ApplicationIcon>
     <StartupObject>Moonlithe.Program</StartupObject>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
@@ -24,6 +24,7 @@
     <Content Include="../server/setup.sh;../server/README.md" Link="server/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../README.md')"/>
     <Resource Include="Moonlithe.ico" />
+    <Resource Include="MoonLro.jpg" />
     <EmbeddedResource Include="../vendor/zapret.sha256" LogicalName="zapret.sha256"/>
     <EmbeddedResource Include="../.cache/strategies.json" LogicalName="strategies.json"/>
     <EmbeddedResource Include="../.cache/original.json" LogicalName="original.json"/>

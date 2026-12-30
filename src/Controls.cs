@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using ShapePath=System.Windows.Shapes.Path;
 namespace Moonlithe;
@@ -73,6 +74,28 @@ public sealed class ModePicker : Border
 // Scalable alpine night, painted locally and cached by WPF.
 public sealed class Nightscape : FrameworkElement
 {
+    // Load the bundled LRO mosaic once. Keep its relief visible at small
+    // sizes and match the luminous sky without a solid black backdrop.
+    static readonly Lazy<ImageBrush> Moon=new(()=>{
+        var image=new BitmapImage();
+        image.BeginInit();
+        image.UriSource=new Uri("pack://application:,,,/Moonlithe;component/MoonLro.jpg");
+        image.DecodePixelWidth=384;
+        image.CacheOption=BitmapCacheOption.OnLoad;
+        image.EndInit();
+        var grey=new FormatConvertedBitmap(image,PixelFormats.Gray8,null,0);
+        int width=grey.PixelWidth,height=grey.PixelHeight;
+        var pixels=new byte[width*height];
+        grey.CopyPixels(pixels,width,0);
+        for(int i=0;i<pixels.Length;i++)
+            pixels[i]=(byte)Math.Clamp(95+pixels[i]*1.17,0,255);
+        var texture=BitmapSource.Create(width,height,96,96,PixelFormats.Gray8,null,pixels,width);
+        var brush=new ImageBrush(texture){Viewbox=new Rect(.012,.012,.976,.976)};
+        brush.Freeze();
+        return brush;
+    });
+
+    public Nightscape()=>RenderOptions.SetBitmapScalingMode(this,BitmapScalingMode.HighQuality);
     public bool Active {get;set;}
     protected override void OnRender(DrawingContext dc)
     {
@@ -84,7 +107,7 @@ public sealed class Nightscape : FrameworkElement
         Color Tone(string hex)=>c(hex).Color;
         dc.PushClip(new RectangleGeometry(rect,16,16));
         dc.DrawRectangle(new LinearGradientBrush(Tone("#1C1C3C"),Tone(Active?"#427F85":"#625189"),90),null,rect);
-        double x=w*.766,y=h*.425,r=h*.22;
+        double x=w*.778,y=h*.405,r=h*.259;
         void Halo(double radius,string inner)
         {
             dc.DrawEllipse(new RadialGradientBrush(Tone(inner),Tone("#00B195FF")),null,new Point(x,y),radius,radius);
@@ -99,31 +122,11 @@ public sealed class Nightscape : FrameworkElement
                 dc.DrawLine(pen,new Point(sx-2,sy),new Point(sx+2,sy));
             }
         }
-        Halo(r*2.15,"#A6E6D7FF");
-        dc.DrawEllipse(new LinearGradientBrush(Tone("#FFF9F7"),Tone(Active?"#8CE9DA":"#DFCEFF"),80),null,new Point(x,y),r,r);
-        dc.PushClip(new EllipseGeometry(new Point(x,y),r,r));
-        // Lunar maria with irregular coastlines and a few recessed basins.
-        void Sea(double u,double v,double a,double b)
-        {
-            var path=new StreamGeometry();
-            using(var g=path.Open())
-                for(int j=0;j<52;j++)
-                {
-                    var t=j*Math.PI/26;
-                    double f=1+.14*Math.Sin(5*t)+.09*Math.Cos(9*t)+random.NextDouble()*.16;
-                    var pt=new Point(x+r*(u+a*f*Math.Cos(t)),y+r*(v+b*f*Math.Sin(t)));
-                    if(j==0)g.BeginFigure(pt,true,true);else g.LineTo(pt,true,false);
-                }
-            dc.DrawGeometry(c("#2260649B"),null,path);
-        }
-        Sea(-.67,-.23,.32,.44);Sea(-.32,-.47,.24,.21);
-        Sea(.23,-.26,.17,.18);Sea(.48,-.04,.23,.17);Sea(.65,.21,.14,.12);
-        foreach(var (u,v,size) in new[]{(-.4,.25,.12),(.04,.5,.08),(.81,-.32,.08),(-.12,-.72,.06)}){
-            double a=r*size;
-            dc.DrawEllipse(c("#A8FFFFFF"),null,new Point(x+r*u,y+r*v),a,a*.86);
-            dc.DrawEllipse(c("#455A6093"),null,new Point(x+r*u,y+r*v-.55),a*.94,a*.74);
-        }
-        dc.Pop();
+        Halo(r*2.45,Active?"#94C5FAFF":"#94F2DAFF");
+        Halo(r*1.35,"#EDF7F7FF");
+        dc.DrawEllipse(Moon.Value,new Pen(c("#90FFFFFF"),.75),new Point(x,y),r,r);
+        var tint=new LinearGradientBrush(Tone("#23FFF8F2"),Tone(Active?"#577EDDDC":"#4DACA4F0"),82);
+        dc.DrawEllipse(tint,null,new Point(x,y),r,r);
         void Ridge(double[] points, string back,string front,bool pines)
         {
             var geo=new StreamGeometry();
