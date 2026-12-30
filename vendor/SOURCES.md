@@ -10,3 +10,5 @@ Moonlithe runs the selected upstream programs as separate processes. The release
   - [Cygwin](https://cygwin.com/licensing.html), copyright 1996–2023 Cygwin Authors. Unmodified cygwin1.dll 3.4.10. [Source](https://cygwin.com/git/?p=newlib-cygwin.git;a=tree;hb=cygwin-3.4.10) · [source packages](https://cygwin.com/packages/summary/cygwin-src.html).
 
 The Windows build script pins upstream ZIPs and runtime files by SHA-256. Moonlithe is an independent desktop client.
+
+- **[Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50)**. The application uses the managed Core library and Windows x64 loader. The binary distribution includes the SDK license and third-party notices under engine/WebView2.LICENSE and engine/WebView2.NOTICE.

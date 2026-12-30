@@ -37,7 +37,7 @@
             <Border BorderThickness="0,1,0,0" Margin="7,12,7,0" Padding="6,17,0,2" BorderBrush="{StaticResource Rim}">
               <StackPanel>
                 <StackPanel Orientation="Horizontal"><Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="#8D95AC" Margin="0,2,8,0"/><TextBlock x:Name="MiniStatus" FontSize="12.5" FontWeight="SemiBold" Text="Выключено"/></StackPanel>
-                <TextBlock Text="Moonlithe  0.4.0" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
+                <TextBlock Text="Moonlithe  0.4.1" Foreground="#8589A2" FontSize="12" Margin="0,7,0,0"/>
               </StackPanel>
             </Border>
         </StackPanel>
@@ -141,6 +141,16 @@
       </ScrollViewer>
       <ScrollViewer x:Name="CheckPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="0,0,8,0">
+          <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+            <StackPanel>
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Повторить подбор" Click="RetryStrategy" x:Name="RetryButton"/>
+                <TextBlock Text="Голос Discord" Style="{StaticResource H2}"/>
+              </DockPanel>
+              <TextBlock x:Name="VoiceStatus" TextWrapping="Wrap" Foreground="{StaticResource Warn}" Margin="0,9,0,4"/>
+              <TextBlock x:Name="VoiceInfo" Style="{StaticResource Note}"/>
+            </StackPanel>
+          </Border>
           <Border Style="{StaticResource Card}" x:Name="StrategyReport" Margin="0,0,0,14" Visibility="Collapsed">
             <StackPanel>
               <TextBlock Text="Последний подбор Анти-DPI" Style="{StaticResource H2}"/>
@@ -154,7 +164,7 @@
           <Border Style="{StaticResource Card}">
             <StackPanel>
                 <TextBlock Text="Discord и YouTube" Style="{StaticResource H2}"/>
-                <TextBlock Style="{StaticResource Note}" Margin="0,7,0,14" Text="Проверим Discord, страницы YouTube и UDP через STUN Google. Без входа в аккаунт. Голос и воспроизведение видео проверяются отдельно."/>
+                <TextBlock Style="{StaticResource Note}" Margin="0,7,0,14" Text="Проверим Discord, голосовой шлюз из локального журнала, YouTube и UDP через STUN Google. Без входа в аккаунт и записи звука."/>
                 <Button Style="{StaticResource Primary}" Content="Проверить подключение" x:Name="ServiceButton" Click="ServiceClick" HorizontalAlignment="Left"/>
                 <TextBlock Style="{StaticResource Note}" x:Name="ServiceResult" Margin="0,12,0,0" Visibility="Collapsed"/>
               </StackPanel>

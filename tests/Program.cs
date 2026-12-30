@@ -27,7 +27,8 @@ internal static partial class Tests
         {
             if(args is ["--network",var token,var id] && int.TryParse(id,out int pid))
                 return Session.Serve(token,pid).GetAwaiter().GetResult();
-            if(args.Contains("--services")) CheckServices().GetAwaiter().GetResult();
+            if(args.Contains("--voice")) VoiceLive();
+            else if(args.Contains("--services")) CheckServices().GetAwaiter().GetResult();
             else if(args.Contains("--alt7-live")) Live().GetAwaiter().GetResult();
             else if(args.Contains("--alt7-parse")) Alt7Parse().GetAwaiter().GetResult();
             else if(args.Contains("--render"))Render();
@@ -40,6 +41,36 @@ internal static partial class Tests
             return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
+    static void VoiceLive()
+    {
+        var app=new App();app.InitializeComponent();
+        Exception? error=null;
+        app.Startup+=async (_,_)=>{
+            try
+            {
+                var recent=DiscordRtc.Read();
+                Console.WriteLine(recent.Description);
+                var address=recent.Endpoint??throw new InvalidOperationException("No recent voice endpoint");
+                using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                using var voice=await VoiceCheck.Create(deadline.Token);
+                foreach(var target in new[]{VoiceCheck.Gateway,address,address})
+                {
+                    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                    var timer=System.Diagnostics.Stopwatch.StartNew();
+                    try{Console.WriteLine(await voice.Probe(target,timeout.Token));}
+                    catch(Exception ex){Console.WriteLine("RTC "+target.Port+" "+ex.GetType().Name);}
+                    Console.WriteLine("elapsed "+timer.ElapsedMilliseconds);
+                    await Task.Delay(750);
+                }
+                Console.WriteLine(DiscordRtc.Read().Description);
+            }
+            catch(Exception e){error=e;}
+            finally{app.Shutdown();}
+        };
+        app.Run();
+        if(error!=null)throw error;
+    }
+
     static void Render()
     {
         // Resources are resolved relative to the Moonlithe XAML assembly.

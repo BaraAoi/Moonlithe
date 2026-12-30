@@ -3,11 +3,14 @@ namespace Moonlithe;
 internal sealed record DpiSample(string Strategy,ServiceTest[] Tests,ProbeResult[] Results)
 {
     internal int Passed=>Results.Count(r=>r.Success);
+    internal bool VoicePassed=>Tests.Zip(Results).Any(x=>x.First.Format=="rtc" && x.Second.Success);
+    internal bool VoiceTested=>Tests.Any(t=>t.Format=="rtc");
     internal int Latency=>Passed==0?int.MaxValue:(int)Math.Round(Results.Where(r=>r.Success).Average(r=>r.Milliseconds));
-    internal string Summary=>$"{Strategy}   ·   {Passed}/{Tests.Length}"+(Passed>0?$"   ·   {Latency} мс":"");
+    internal string Summary=>$"{Strategy}   ·   {Passed}/{Tests.Length}"+(Passed>0?$"   ·   {Latency} мс":"")
+        +(VoiceTested?(VoicePassed?"   ·   Шлюз ✓":"   ·   Шлюз ×"):"");
     // A thumbnail alone must not outrank a working home page or Discord API.
     internal int Services=>Tests.Zip(Results).GroupBy(pair=>pair.First.Discord).Count(group=>{
-        var main=group.Where(x=>x.First.Format is "page" or "gateway" or "socket").ToArray();
+        var main=group.Where(x=>x.First.Format is "page" or "gateway" or "socket" or "rtc").ToArray();
         return main.Length>0?main.All(x=>x.Second.Success):group.Any(x=>x.First.Format!="stun" && x.Second.Success);
     });
 }
@@ -15,7 +18,8 @@ internal sealed record DpiSample(string Strategy,ServiceTest[] Tests,ProbeResult
 internal sealed record DpiSelection(DpiSample Winner,DpiSample[] Trials,DpiSample[] Confirmations)
 {
     static IOrderedEnumerable<DpiSample> Ranked(IEnumerable<DpiSample> samples)=>samples
-        .OrderByDescending(x=>x.Services).ThenByDescending(x=>x.Passed).ThenBy(x=>x.Latency);
+        .OrderByDescending(x=>x.Services).ThenByDescending(x=>x.VoicePassed)
+        .ThenByDescending(x=>x.Passed).ThenBy(x=>x.Latency);
 
     internal static async Task<DpiSelection> Run(ServiceTest[] tests,
         Func<string,Task> activate,
@@ -48,7 +52,7 @@ internal sealed record DpiSelection(DpiSample Winner,DpiSample[] Trials,DpiSampl
         var finalists=Ranked(first).Take(3).Select(s=>s.Strategy).ToArray();
         await Measure(finalists,tests,final,true);
         var winner=Ranked(final).First();
-        if(winner.Services>0 && active!=winner.Strategy)await activate(winner.Strategy);
+        if(active!=winner.Strategy)await activate(winner.Strategy);
         cancel.ThrowIfCancellationRequested();
         return new(winner,first.ToArray(),final.ToArray());
     }

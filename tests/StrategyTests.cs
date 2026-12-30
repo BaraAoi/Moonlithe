@@ -1,11 +1,13 @@
 using Moonlithe;
 using System.Text.Json;
+using System.IO;
 
 internal static partial class Tests
 {
     static async Task StrategyPolicy()
     {
         var p=Settings.Factory().Profile();
+        await RtcTests(p);
         var all=ServiceProbe.ForProfile(p);
         Check(all.Length==8 && all.Any(t=>t.Format=="page") && all.Any(t=>t.Uri.Host=="redirector.googlevideo.com"),"real page and media route included");
         var request=new byte[20];
@@ -83,5 +85,36 @@ internal static partial class Tests
         changes.Clear();
         try {await DpiSelection.Run(all,Activate,Measure,(_,_,_,_,_)=>cts.Cancel(),cts.Token);throw new Exception("Did not cancel");}
         catch(OperationCanceledException){Check(changes.Count==0,"cancellation stops before next activation");}
+    }
+
+    static async Task RtcTests(Profile p)
+    {
+        var time=new DateTime(2026,1,1,12,0,0);
+        const string prefix="[2026-01-01 11:59:49.211] [info]  ";
+        const string entry=prefix+"[RTCControlSocket(default)] [CONNECT] wss://voice-123.discord.media:2096/";
+        const string state=prefix+"[RTCConnection(12, default)] RTC connection state: ";
+        DiscordRtc Read(string s)=>DiscordRtc.Parse(new StringReader(s),time);
+        var rtc=Read(entry+"\n"+prefix+"[RTCControlSocket(default)] [WS CLOSED] (clean: false, code: 0)");
+        Check(rtc.Failed && !rtc.Connected && rtc.Endpoint?.Port==2096,"real client socket failure is separate from network tests");
+        Check(!Read(entry).Connected && Read(entry+"\n"+state+"RTC_CONNECTING => RTC_CONNECTED").Connected,"only explicit voice connection confirms RTC");
+        Check(!Read(entry+"\n"+state.Replace("default","stream")+"RTC_CONNECTING => RTC_CONNECTED").Connected,"ignore streaming sockets");
+        Check(Read(entry+"\n"+state+"RTC_CONNECTED => DISCONNECTED").State=="DISCONNECTED","leaving channel clears success");
+        Check(DiscordRtc.Parse(new StringReader(entry),time.AddHours(3)).Endpoint==null,"expire old voice endpoints");
+        foreach(var invalid in new[]{"localhost:2096","voice-123.discord.media.example.com:2096","voice-123.discord.media:80",
+            "user@voice-123.discord.media:2096","127.0.0.1:2096","abc.discord.media:2096/foo"})
+            Check(Read(entry.Replace("voice-123.discord.media:2096",invalid)).Endpoint==null,"reject untrusted voice address "+invalid);
+        var tests=ServiceProbe.ForProfile(p,rtc);
+        Check(tests.Count(t=>t.Format=="rtc")==1,"specific RTC address in automatic checks");
+        var different=Settings.Factory().Profile();
+        different.Rules.Add(Rule.Create("media exception","voice-123.discord.media",Route.Vpn));
+        Check(ServiceProbe.ForProfile(different,rtc).All(t=>t.Format!="rtc"),"respect explicit RTC route exception");
+        different.Rules[1].Mode=Route.Direct;
+        Check(ServiceProbe.ForProfile(different,rtc).All(t=>!t.Discord),"skip voice for direct Discord rule");
+        string active="";
+        Task Activate(string s){active=s;return Task.CompletedTask;}
+        Task<ProbeResult[]> Measure(ServiceTest[] list,TimeSpan _,CancellationToken cancel)
+            =>Task.FromResult(list.Select(t=>new ProbeResult(t.Name,t.Format!="rtc" || active=="ALT7","",active=="ALT7"?900:5)).ToArray());
+        var result=await DpiSelection.Run(tests,Activate,Measure,(_,_,_,_,_)=>{},CancellationToken.None);
+        Check(active=="ALT7" && result.Winner.VoicePassed && result.Trials.All(t=>t.VoiceTested),"voice gateway outweighs fast web responses on all profiles");
     }
 }

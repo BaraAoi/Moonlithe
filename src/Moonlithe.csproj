@@ -8,7 +8,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>Moonlithe</AssemblyName>
     <RootNamespace>Moonlithe</RootNamespace>
-    <Version>0.4.0</Version>
+    <Version>0.4.1</Version>
     <ApplicationIcon>Moonlithe.ico</ApplicationIcon>
     <StartupObject>Moonlithe.Program</StartupObject>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
@@ -17,6 +17,9 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" GeneratePathProperty="true"/>
+    <Content Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" Link="engine/WebView2.LICENSE" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" Link="engine/WebView2.NOTICE" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../vendor/sing-box.exe;../vendor/ciadpi.exe;../vendor/*.LICENSE;../vendor/GPL-3.0.txt;../vendor/SOURCES.md" Link="engine/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../server/setup.sh;../server/README.md" Link="server/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../README.md')"/>

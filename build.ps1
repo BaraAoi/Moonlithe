@@ -70,12 +70,13 @@ try {
             if ($LASTEXITCODE) {throw 'Network tests failed'}
         }
     }
-    $dist = 'Release/Moonlithe-0.4.0'
+    $dist = 'Release/Moonlithe-0.4.1'
     dotnet publish src/Moonlithe.csproj -c Release --self-contained false -o $dist
     if ($LASTEXITCODE) { throw 'Publish failed' }
-    $zip = 'Release/Moonlithe-0.4.0-win-x64.zip'
+    $zip = 'Release/Moonlithe-0.4.1-win-x64.zip'
     # Package an explicit file list so a local config or .conf can never be distributed.
     $files = @('Moonlithe.exe','Moonlithe.dll','Moonlithe.deps.json','Moonlithe.runtimeconfig.json','README.md',
+        'Microsoft.Web.WebView2.Core.dll','runtimes/win-x64/native/WebView2Loader.dll','engine/WebView2.LICENSE','engine/WebView2.NOTICE',
         'engine/sing-box.exe','engine/ciadpi.exe','engine/ByeDPI.LICENSE','engine/sing-box.LICENSE','engine/GPL-3.0.txt','engine/SOURCES.md',
         'server/README.md','server/setup.sh','engine/zapret.LICENSE') + $zapretFiles
     $archive = [IO.Compression.ZipFile]::Open((Join-Path $PWD "$zip.tmp"),[IO.Compression.ZipArchiveMode]::Create)

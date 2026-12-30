@@ -22,6 +22,7 @@ internal sealed class Session : IDisposable
     bool alternate;
     public bool Active {get;private set;}
     public string Label {get;private set;}="";
+    internal string? CurrentStrategy {get;private set;}
     public int NativePid {get;private set;}
     public bool Healthy => Active && worker is {HasExited:false} && proxy is not {Exited:true};
     static StreamWriter Writer(Stream s)=>new(s,new UTF8Encoding(false),4096,true){AutoFlush=true};
@@ -154,13 +155,17 @@ internal sealed class Session : IDisposable
             throw new InvalidOperationException(status?.Replace("error ","")??"Сетевой процесс завершился.");
         NativePid=pid;
         Label=plan.Label;
+        CurrentStrategy=plan.StrategyName;
     }
 
     internal async Task SwitchStrategy(Profile source,string name)
     {
         if(!Healthy || NativePid==0)throw new InvalidOperationException("Сетевой процесс остановился.");
         source.DpiStrategy=Strategies.Get(name).Name;
+        string suffix=CurrentStrategy!=null && Label.StartsWith(CurrentStrategy,StringComparison.Ordinal)
+            ? Label[CurrentStrategy.Length..]:"";
         await Exchange("strategy "+source.DpiStrategy,EnginePlan.Create(source));
+        Label=source.DpiStrategy+suffix;
     }
 
     public async Task Stop()
@@ -181,7 +186,7 @@ internal sealed class Session : IDisposable
     public void Dispose()
     {
         Active=false;
-        NativePid=0;Label="";
+        NativePid=0;Label="";CurrentStrategy=null;
         channel?.Dispose();channel=null; reader=null;writer=null;
         worker?.Dispose();worker=null;
         proxy?.Dispose();proxy=null;

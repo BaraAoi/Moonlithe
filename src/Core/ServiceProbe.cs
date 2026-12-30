@@ -17,8 +17,8 @@ internal sealed record ServiceTest(string Name,string Address,string Format,bool
     internal bool Discord=>Format=="stun" || Name.StartsWith("Discord",StringComparison.Ordinal);
 }
 
-// Probes use fixed public endpoints. No Discord credentials, browser cookies,
-// user-supplied URLs, redirects or connection reuse across strategies.
+// Only fixed services and a strictly validated recent Discord voice endpoint.
+// No account credentials, browser cookies or user-supplied probe URLs.
 internal static class ServiceProbe
 {
     static readonly ServiceTest[] All=[
@@ -32,23 +32,34 @@ internal static class ServiceProbe
         new("YouTube · Google Video","https://redirector.googlevideo.com/","redirector")
     ];
 
-    internal static ServiceTest[] ForProfile(Profile p)
+    internal static ServiceTest[] WithVoice(ServiceTest[] tests,DiscordRtc? rtc)
+        =>rtc?.Endpoint is Uri uri && DiscordRtc.Allowed(uri)
+            ? [..tests,new("Discord · голосовой шлюз",uri.AbsoluteUri,"rtc")]:tests;
+
+    internal static ServiceTest[] ForProfile(Profile p,DiscordRtc? rtc=null)
     {
         if(p.AlternateDpi || p.DpiStrategy!=Strategies.Auto)return [];
         // HTTP probes follow explicit domain rules. The UDP check exercises
         // the optional STUN filter, only on the ordinary direct route.
         var domains=p.Domains().ToArray();
-        bool voice=p.VoiceStun && p.Rules.Any(r=>r.Mode==Route.Dpi && r.Domains.Contains("discord.com")
+        bool voice=p.Rules.Any(r=>r.Mode==Route.Dpi && r.Domains.Contains("discord.com")
             && r.Apps.Contains("Discord.exe",StringComparer.OrdinalIgnoreCase));
-        return All.Where(t=>t.Format=="stun"
-            ? voice && p.Preview(t.Uri.Host,"Moonlithe.exe").Mode==Route.Direct
+        return WithVoice(All,voice?rtc:null).Where(t=>t.Format=="stun"
+            ? voice && p.VoiceStun && p.Preview(t.Uri.Host,"Moonlithe.exe").Mode==Route.Direct
             : domains.FirstOrDefault(x=>t.Uri.Host==x.Domain ||
             t.Uri.Host.EndsWith("."+x.Domain,StringComparison.Ordinal)).Rule?.Mode==Route.Dpi).ToArray();
     }
 
     internal static Task<ProbeResult[]> Run()=>Run(All,TimeSpan.FromSeconds(10),CancellationToken.None);
 
-    internal static async Task<ProbeResult[]> Run(ServiceTest[] tests,TimeSpan budget,CancellationToken cancel)
+    internal static async Task<ProbeResult[]> Diagnostics(DiscordRtc rtc,CancellationToken cancel)
+    {
+        var tests=WithVoice(All,rtc);
+        using var browser=await VoiceCheck.TryCreate(tests,cancel);
+        return await Run(tests,TimeSpan.FromSeconds(10),cancel,browser);
+    }
+
+    internal static async Task<ProbeResult[]> Run(ServiceTest[] tests,TimeSpan budget,CancellationToken cancel,VoiceCheck? browser=null)
     {
         using var client=new HttpClient(new HttpClientHandler {UseCookies=false,AllowAutoRedirect=false,UseProxy=false});
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -60,6 +71,8 @@ internal static class ServiceProbe
             {
                 string detail=test.Format switch
                 {
+                    "rtc"=>browser!=null?await browser.Probe(test.Uri,timeout.Token):
+                        throw new IOException("Нет WebView2 для проверки голосового шлюза"),
                     "socket"=>await SocketHello(test.Uri,timeout.Token),
                     "stun"=>await Stun(test.Uri,timeout.Token),
                     _=>await Http(client,test,timeout.Token)

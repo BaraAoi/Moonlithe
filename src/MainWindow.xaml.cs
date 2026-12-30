@@ -46,6 +46,7 @@ public partial class MainWindow : Window
             tray.DoubleClick+=(_,_)=>Dispatcher.InvokeAsync(Reveal);
             external=Zapret.IsRunning();
             watch.Tick+=async (_,_)=>{
+                if(!busy && page==2 && IsVisible)RefreshVoice();
                 if(!busy && Zapret.IsRunning(session.NativePid)!=external)
                 {
                     external=!external;
@@ -202,7 +203,7 @@ public partial class MainWindow : Window
             pages[i].Visibility=ShowIf(i==page);
         }
         PageTitle.Text=titles[page];ServerLink.Visibility=ShowIf(page!=1);
-        if(page==2)Predict();
+        if(page==2){Predict();RefreshVoice();}
     }
     void Navigate(object sender,RoutedEventArgs e)=>ShowPage(int.Parse((string)((Button)sender).Tag));
     void AddClick(object sender,RoutedEventArgs e)=>OpenEdit(null);
@@ -301,11 +302,14 @@ public partial class MainWindow : Window
         ServiceResult.Text="Проверяю подключение…";
         try
         {
-            var result=await ServiceProbe.Run();
+            var rtc=DiscordRtc.Read();
+            var result=await ServiceProbe.Diagnostics(rtc,lifetime.Token);
             if(version!=networkVersion)return;
-            bool ok=result.All(x=>x.Success);
+            RefreshVoice();
+            bool ok=result.All(x=>x.Success) && rtc.Endpoint!=null && !rtc.Failed;
             ServiceResult.Foreground=Brush(ok?"Mint":"Warn");
-            ServiceResult.Text=source+"   ·   "+DateTime.Now.ToString("HH:mm:ss")+"\n"+string.Join("\n",result.Select(x=>x.ToString()));
+            ServiceResult.Text=source+"   ·   "+DateTime.Now.ToString("HH:mm:ss")+"\n"+string.Join("\n",result.Select(x=>x.ToString()))+
+                (rtc.Endpoint==null?"\n—  Голосовой шлюз не проверен. Сначала зайди в канал Discord.":"");
         }
         catch(Exception ex){ServiceResult.Foreground=Brush("Warn");ServiceResult.Text=Engines.Brief(ex.Message);}
         finally{ServiceButton.IsEnabled=true;}
@@ -392,7 +396,7 @@ public partial class MainWindow : Window
         if(!Confirm("Вернуть начальный список правил? Твои правила будут заменены, профиль сервера сохранится."))return;
         settings.Rules=Settings.Factory().Rules;settings.Default=Route.Direct;FindBox.Clear();Changed();
     }
-    async Task Toggle(bool apply=false)
+    async Task Toggle(bool apply=false,bool resume=false)
     {
         if(busy||preview)return;
         try
@@ -403,7 +407,7 @@ public partial class MainWindow : Window
             if(!stop)
             {
                 if(direct){SetNotice("Все маршруты уже прямые. Включать сетевое ядро не требуется.");return;}
-                if(!await SelectVpn(plan,true))return;
+                if(!await SelectVpn(plan,true,resume))return;
             }
             notice=null;
             Busy(true);

@@ -118,7 +118,7 @@ public partial class MainWindow
         if(SelectWireGuard())Refresh();
     }
 
-    async Task<bool> SelectVpn(Profile plan,bool connect)
+    async Task<bool> SelectVpn(Profile plan,bool connect,bool resume=false)
     {
         if(!plan.Uses(Route.Vpn))return true;
         if(!preview)LoadSubscription();
@@ -128,7 +128,11 @@ public partial class MainWindow
         {
             if(!connect){plan.Vless=s.Selected;return true;}
             Busy(true);
-            if(s.NeedsPing(TunnelGuard.HappActive()))
+            // During an explicit upgrade keep the last working automatic server
+            // on the same connection. Normal starts still check ping freshness.
+            bool viaHapp=TunnelGuard.HappActive();
+            bool keep=resume && s.Ping?.Best is int previous && previous==s.Index && s.Ping.ViaHapp==viaHapp;
+            if(!keep && s.NeedsPing(viaHapp))
             {
                 using var editor=new Mutex(true,SubscriptionStore.EditorLock,out bool first);
                 try

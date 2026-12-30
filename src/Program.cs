@@ -33,26 +33,47 @@ internal static class Program
 
         if(args is ["--subscriptions"])return ShowSubscriptions();
 
+        // Explicit handover only. Wait for the user to exit the old UI. Never
+        // kill a process, alter its settings, or start a second network worker.
+        bool resume=args is ["--resume-after",_];
+        if(resume)
+        {
+            if(!int.TryParse(args[1],out int oldPid) || oldPid==Environment.ProcessId)return 2;
+            try
+            {
+                using var old=Process.GetProcessById(oldPid);
+                if(old.ProcessName!="Moonlithe" || old.SessionId!=Process.GetCurrentProcess().SessionId ||
+                    !old.WaitForExit(300000))return 2;
+            }
+            catch(ArgumentException){return 2;}
+        }
         using var mutex=new Mutex(true,@"Local\Moonlithe.Desktop",out bool first);
         using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Moonlithe.Show");
         if(!first)
         {
-            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.HasStrategySelection",out var _))
+            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.HasRtcProbe",out var _))
             {
-                MessageBox.Show("Запущена предыдущая версия Moonlithe. Для перехода на 0.4.0 выбери «Выйти» в меню значка старой версии в трее и снова запусти этот файл. При выходе старые правила отключатся.",
-                    "Moonlithe 0.4.0",MessageBoxButton.OK,MessageBoxImage.Information);
+                MessageBox.Show("Запущена предыдущая версия Moonlithe. Для перехода на 0.4.1 выбери «Выйти» в меню значка старой версии в трее и снова запусти этот файл. При выходе старые правила отключатся.",
+                    "Moonlithe 0.4.1",MessageBoxButton.OK,MessageBoxImage.Information);
                 return 0;
             }
             show.Set();return 0;
         }
         using var capable=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasSubscriptions");
         using var strategies=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasStrategySelection");
+        using var rtc=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasRtcProbe");
         try
         {
             var app=new App();app.InitializeComponent();
             var settings=Vault.Read(Vault.DefaultPath);
             var main=new MainWindow(settings);
             app.MainWindow=main;
+            if(resume)main.Loaded+=Resume;
+            async void Resume(object sender,RoutedEventArgs e)
+            {
+                main.Loaded-=Resume;
+                await main.ResumeAfterUpgrade();
+            }
             var waiter=ThreadPool.RegisterWaitForSingleObject(show,(_,_)=>main.Dispatcher.BeginInvoke(main.Reveal),null,-1,false);
             if(!args.Contains("--tray")||!settings.StartHidden) main.Show();
             try{return app.Run();}finally{waiter.Unregister(null);main.Cleanup();}
