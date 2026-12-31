@@ -30,7 +30,7 @@ internal sealed class PingTest
 
     internal string Configuration(IReadOnlyList<VpnNode> nodes,bool youtube=false,Relay? relay=null)
     {
-        if(nodes.Count is <1 or >SubscriptionParser.MaxNodes)throw new InvalidDataException("Проверь список серверов.");
+        if(nodes.Count is <1 or >Subscription.MaxTotal)throw new InvalidDataException("Проверь список серверов.");
         var rules=new List<object>();
         for(int i=0;i<nodes.Count;i++)
             rules.Add(new {auth_user=new[]{Tag(i)},network="tcp",domain=youtube?new[]{"www.youtube.com","i.ytimg.com"}:new[]{"www.gstatic.com"},port=443,
@@ -83,7 +83,7 @@ internal sealed class PingTest
     {
         var ms=new int?[count];
         await Parallel.ForEachAsync(Enumerable.Range(0,count),
-            new ParallelOptions{MaxDegreeOfParallelism=8,CancellationToken=cancel},async (index,ct)=>{
+            new ParallelOptions{MaxDegreeOfParallelism=Math.Clamp(count/12,8,24),CancellationToken=cancel},async (index,ct)=>{
                 ms[index]=await probe(index,ct);
                 ct.ThrowIfCancellationRequested();
                 progress?.Report(new(index,ms[index]));
@@ -140,8 +140,8 @@ internal sealed class PingTest
     internal static async Task<string?> VideoServer(Subscription sub,CancellationToken cancel)
     {
         sub.EnsureCurrent();
-        var candidates=Priority(sub,TunnelGuard.HappActive()).Select(i=>sub.Nodes[i])
-            .Where(n=>sub.Nodes.Count(other=>Profile.NodeKey(other)==Profile.NodeKey(n))==1).ToArray();
+        var named=sub.Named().Select(x=>x.Node).ToHashSet();
+        var candidates=Priority(sub,TunnelGuard.HappActive()).Select(i=>sub.Nodes[i]).Where(named.Contains).ToArray();
         if(candidates.Length==0)return null;
         var test=new PingTest(Engines.FreePort());
         using var core=await Engines.StartCore(candidates,relay=>test.Configuration(candidates,true,relay));
@@ -168,14 +168,14 @@ internal sealed class PingTest
     internal static async Task<PingReport> Run(Subscription sub,IProgress<PingResult>? progress,CancellationToken cancel,
         bool automatic=false,Action? fallback=null)
     {
-        sub.EnsureCurrent();
+        if(sub.Origins.All(x=>x.Expired))sub.EnsureCurrent();
         cancel.ThrowIfCancellationRequested();
         var viaHapp=TunnelGuard.HappActive();
-        // The best servers of the last test first, then the chosen country, then everything.
-        int[] top=automatic?Priority(sub,viaHapp):[],area=automatic && sub.Area!=""?Enumerable.Range(0,sub.Nodes.Count).Where(sub.Allowed).ToArray():[];
+        // The best servers of the last test first, then the chosen country or subscription, then everything.
+        int[] top=automatic?Priority(sub,viaHapp):[],area=automatic && (sub.Area!=""||sub.Only!=null)?Enumerable.Range(0,sub.Nodes.Count).Where(sub.Allowed).ToArray():[];
         foreach(var part in new[]{top,area}.Where(x=>x.Length>0 && x.Length<sub.Nodes.Count))
         {
-            var subset=sub with {Nodes=part.Select(i=>sub.Nodes[i]).ToList(),Index=0,Ping=null};
+            var subset=sub with {Nodes=part.Select(i=>sub.Nodes[i]).ToList(),Index=0,Ping=null,Parts=null,Only=null,Area=""};
             var report=await Run(subset,null,cancel);
             if(report.ViaHapp!=viaHapp)throw new InvalidDataException("Сеть изменилась во время проверки.");
             if(report.Best!=null || part==area)

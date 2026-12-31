@@ -35,6 +35,7 @@ internal static partial class Tests
             else if(args.Contains("--alt7-live")) Live().GetAwaiter().GetResult();
             else if(args.Contains("--alt7-parse")) Alt7Parse().GetAwaiter().GetResult();
             else if(args.Contains("--render"))Render("main","countries","marks");
+            else if(args.Contains("--many"))ManyServers().GetAwaiter().GetResult();
             // The same in parts that can run side by side.
             else if(args.Contains("--render-main"))Render("main");
             else if(args.Contains("--render-countries"))Render("countries");
@@ -51,7 +52,7 @@ internal static partial class Tests
             else
             {
                 if(!args.Contains("--network-only"))Policy();
-                if(args.Contains("--network")||args.Contains("--network-only")){Network().GetAwaiter().GetResult();Protocols().GetAwaiter().GetResult();}
+                if(args.Contains("--network")||args.Contains("--network-only")){Network().GetAwaiter().GetResult();ManyServers().GetAwaiter().GetResult();Protocols().GetAwaiter().GetResult();}
             }
             Console.WriteLine($"Passed {checks} checks");
             return 0;
@@ -225,6 +226,8 @@ internal static partial class Tests
             w.ShowPage(0);w.subscription=DemoWorld() with {Area="NL"};w.ShowSubscription();
             Snap("main-server");Snap("main-wide",1920,1040);
             w.ShowPage(1);Snap("server-page");Snap("server-page-small",896,586);
+            w.subscription=Two();w.ShowSubscription();Snap("server-several");
+            Check(w.SubscriptionTitle.Text=="Рабочая и ещё 1" && w.ServerPlace.Text=="Нидерланды" && w.ServerNode.Text.Contains("Office 1") && w.SubscriptionInfo.Text.StartsWith("Использовано 1 ГБ"),"the page of the server with several subscriptions");
             w.subscription=null;w.ShowSubscription();
             var empty=new SubscriptionWindow(null,null,true);
             root=(FrameworkElement)empty.Content;
@@ -290,6 +293,7 @@ internal static partial class Tests
             atlas.Map.Click(atlas.Map.Where("FI")+new Vector(-190,40));
             Check(atlas.Map.IsOpen,"a click on the sea opens the map");
             atlas.Close();editor.Close();
+            SeveralRender((name,x,y)=>Snap(name,x,y),x=>root=x,Press);
         }
         if(parts.Contains("marks"))
         {

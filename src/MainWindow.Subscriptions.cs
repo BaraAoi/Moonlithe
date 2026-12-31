@@ -9,7 +9,7 @@ public partial class MainWindow
     readonly DispatcherTimer subscriptionTimer=new(){Interval=TimeSpan.FromMinutes(1)};
     readonly CancellationTokenSource lifetime=new();
     internal Subscription? subscription;
-    DateTimeOffset retryAfter;
+    readonly Dictionary<string,DateTimeOffset> retryAfter=[];
     bool brokenSubscription,editingSubscription,updating;
     string? videoNode;
     string? videoWarning;
@@ -43,7 +43,10 @@ public partial class MainWindow
         int? node=s==null?null:!s.Automatic?s.Index:s.Best;
         string place=s==null?"":node is int n?Countries.Of(s.Nodes[n]).Code:s.Area;
         int? ms=node is int m?s!.Ping?.Ms[m]:null;
-        SubscriptionTitle.Visibility=ShowIf(s!=null);SubscriptionTitle.Text=s==null?"":s.Title+(s.Active?"":", выключена");
+        SubscriptionTitle.Visibility=ShowIf(s!=null);
+        // With several subscriptions the card tells about the one whose server is in use.
+        var about=s==null?null:s.Parts==null?s:node is int own?s.OriginOf(own):null;
+        SubscriptionTitle.Text=s==null?"":(s.Parts==null || about==null?s.Title:$"{about.Title} и ещё {s.Parts.Count-1}")+(s.Active?"":", выключена");
         ServerFlag.Visibility=ShowIf(place!="");ServerFlag.Code=place;
         ServerPlace.Text=brokenSubscription?"Подписка не читается":s==null?"Подключи VPN":place==""?"Самый быстрый":Countries.Get(place).Name;
         ServerSpeed.Visibility=ShowIf(s!=null);
@@ -51,8 +54,8 @@ public partial class MainWindow
         ServerNode.Text=node is int x?(s!.Automatic?"Самый быстрый: ":"Выбран вручную: ")+s.Nodes[x].Caption:"";
         SubscriptionInfo.Text=brokenSubscription?"Замени или удали подписку перед запуском VPN.":
             s==null?pending?"Ссылка сохранена на этом компьютере. Проверь её, чтобы загрузить список серверов.":
-            "Вставь ссылку от провайдера: подойдёт почти любая. Затем выбери страну или оставь самый быстрый сервер.":string.Join("\n",new[]{s.Traffic,s.Term}.Where(x=>x!=""));
-        SubscriptionInfo.Foreground=Brush(brokenSubscription||s?.Expired==true?"Warn":"Muted");
+            "Вставь ссылку от провайдера: подойдёт почти любая. Затем выбери страну или оставь самый быстрый сервер.":string.Join("\n",new[]{about?.Traffic,about?.Term}.Where(x=>!string.IsNullOrEmpty(x)));
+        SubscriptionInfo.Foreground=Brush(brokenSubscription||about?.Expired==true?"Warn":"Muted");
         Earth.Show(s==null?[]:SubscriptionWindow.Places(s,i=>s.Ping?.Ms[i],_=>s.Ping==null),place,place!="",IsLoaded && page==1);
         UseWireGuard.Visibility=ShowIf(settings.Server!=null && s?.Active==true);
         if(s?.Active==true)
@@ -98,21 +101,28 @@ public partial class MainWindow
         {
             LoadSubscription();
             if(page==1)ShowSubscription();
-            if(DateTimeOffset.UtcNow<retryAfter || subscription is not {Source:not null,Refresh:true} old
-                || old.Updated.AddHours(old.Interval)>DateTimeOffset.UtcNow)return;
+            var due=subscription?.Origins.Select((x,i)=>(About:x,Part:i))
+                .Where(x=>x.About.Due && !(retryAfter.TryGetValue(x.About.Source!,out var later) && DateTimeOffset.UtcNow<later)).ToArray()??[];
+            if(due.Length==0)return;
             updating=true;
-            var updated=await SubscriptionClient.Update(old,lifetime.Token);
-            if(lifetime.IsCancellationRequested)return;
-            subscriptions.Save(updated);
-            LoadSubscription();
-            RefreshStatus.Text="";
+            string failed="";
+            foreach(var (about,part) in due)
+                try
+                {
+                    var fresh=await SubscriptionClient.Update(subscription!.Take(part),lifetime.Token);
+                    if(lifetime.IsCancellationRequested)return;
+                    subscriptions.Save(subscription.Put(part,fresh));
+                    LoadSubscription();
+                    if(subscription==null)break;
+                }
+                catch(Exception ex) when(!lifetime.IsCancellationRequested)
+                {
+                    retryAfter[about.Source!]=DateTimeOffset.UtcNow.AddMinutes(30);
+                    failed=(subscription?.Parts!=null?$"«{about.Title}»: обновление":"Обновление")+" не удалось. Сохранён прежний список. "+
+                        (ex is InvalidDataException?ex.Message:"Следующая попытка через 30 минут.");
+                }
+            RefreshStatus.Text=failed;
             Refresh();
-        }
-        catch(Exception ex) when(!lifetime.IsCancellationRequested)
-        {
-            retryAfter=DateTimeOffset.UtcNow.AddMinutes(30);
-            RefreshStatus.Text="Обновление не удалось. Сохранён прежний список. "+
-                (ex is InvalidDataException?ex.Message:"Следующая попытка через 30 минут.");
         }
         catch(Exception) when(lifetime.IsCancellationRequested){}
         finally{updating=false;editor.ReleaseMutex();}
@@ -149,17 +159,19 @@ public partial class MainWindow
         if(!preview)LoadSubscription();
         if(brokenSubscription)throw new InvalidDataException("Проверь сохранённую подписку в разделе «Сервер VPN».");
         if(connect)TunnelGuard.EnsureAvailable();
-        plan.ResolvePins(subscription is {Active:true} available?available.Nodes:[]);
+        plan.ResolvePins(subscription is {Active:true} available?available.Named().Select(x=>x.Node):[]);
         if(subscription is {Active:true} s)
         {
-            foreach(var group in s.Nodes.GroupBy(Profile.NodeKey).Where(g=>g.Count()==1))
-                plan.Pins[group.Key]=group.First();
+            // The tunnel holds up to this many servers at once. A switch to another one restarts it.
+            foreach(var (key,named,_) in s.Named())
+                if(plan.Pins.Count<Profile.MaxPins-1)plan.Pins.TryAdd(key,named);
             if(plan.Default!=Route.Vpn && plan.Rules.All(r=>r.Mode!=Route.Vpn || r.ServerId!=""))
             {
-                s.EnsureCurrent();
+                s.EnsureCurrent(plan);
                 plan.Node=s.Selected;return true;
             }
             if(!connect){plan.Node=s.Selected;return true;}
+            s.EnsureCurrent(plan);
             Busy(true);
             // During an explicit upgrade keep the last working automatic server
             // on the same connection. Normal starts still check ping freshness.
@@ -198,7 +210,11 @@ public partial class MainWindow
                     catch(Exception) when(!lifetime.IsCancellationRequested){videoNode=null;}
                     if(videoNode==null)videoWarning="Серверы не прошли проверку YouTube. Для него оставлен общий VPN.";
                 }
-                if(videoNode!=null)video.ServerId=videoNode;
+                if(videoNode!=null)
+                {
+                    plan.Pins.TryAdd(videoNode,s.Named().First(x=>x.Key==videoNode).Node);
+                    video.ServerId=videoNode;
+                }
             }
             else videoNode=null;
         }

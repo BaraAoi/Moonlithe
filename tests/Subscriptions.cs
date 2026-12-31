@@ -45,6 +45,7 @@ internal static partial class Tests
     {
         PingPolicy();
         Formats();
+        SeveralSubscriptions();
         string v=SampleUri(),tls=Tls();
         var parsed=SubscriptionParser.Parse("\ufeff"+v+"\n"+tls);
         var node=parsed.Selected;

@@ -158,6 +158,7 @@ public sealed class Settings
 public sealed class Profile
 {
     public bool OriginalZapret {get;set;}
+    internal const int MaxPins=256;
     public Dictionary<string,VpnNode> Pins {get;set;}=new();
     internal static string NodeKey(VpnNode node)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(node.SelectionKey)));
     internal void ResolvePins(IEnumerable<VpnNode> nodes)
@@ -185,7 +186,7 @@ public sealed class Profile
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var map = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         Rules = Rules.Select(r=>r.CheckedCopy()).ToList();
-        if(Pins.Count>256)throw new InvalidDataException("Слишком много серверов.");
+        if(Pins.Count>MaxPins)throw new InvalidDataException("Слишком много серверов.");
         foreach(var entry in Pins)
         {
             entry.Value.Validate();

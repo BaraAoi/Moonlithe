@@ -64,7 +64,7 @@
     </Grid>
     <Grid x:Name="Below" Grid.Row="2">
      <Grid.RenderTransform><TranslateTransform x:Name="BelowShift"/></Grid.RenderTransform>
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Border x:Name="ImportPanel" Grid.Row="0" Style="{StaticResource Card}" Padding="18,16" Margin="0,0,0,12">
       <StackPanel>
        <DockPanel x:Name="PendingRow" Margin="0,0,0,14">
@@ -95,20 +95,25 @@
        </DockPanel>
       </StackPanel>
      </Border>
-     <DockPanel x:Name="Toolbar" Grid.Row="1" Height="36" Margin="0,0,0,12">
+     <!-- Only with several subscriptions: which of them is shown below. -->
+     <ScrollViewer x:Name="TabScroll" Grid.Row="1" Style="{StaticResource Scroller}" MaxHeight="104" Margin="0,0,0,12">
+      <local:GlideList x:Name="Tabs" TileWidth="180" RowHeight="48" Gap="8"/>
+     </ScrollViewer>
+     <DockPanel x:Name="Toolbar" Grid.Row="2" Height="36" Margin="0,0,0,12">
       <Button DockPanel.Dock="Right" x:Name="Remove" Style="{StaticResource IconButton}" local:Glyph.Of="trash" Margin="6,0,0,0" Click="RemoveClick" ToolTip="Удалить подписку"/>
-      <Button DockPanel.Dock="Right" x:Name="Replace" Margin="8,0,0,0" Content="Заменить" Click="Expand"/>
+      <Button DockPanel.Dock="Right" x:Name="Replace" Margin="8,0,0,0" Content="Заменить" Click="ReplaceClick"/>
+      <Button DockPanel.Dock="Right" x:Name="More" Margin="8,0,0,0" Content="Добавить" Click="MoreClick" local:Glyph.Of="plus" ToolTip="Добавить ещё одну подписку. Остальные останутся."/>
       <Button DockPanel.Dock="Right" x:Name="Update" Margin="8,0,0,0" Content="Обновить" Click="RefreshClick" local:Glyph.Of="refresh"/>
       <Button DockPanel.Dock="Right" x:Name="PingButton" Margin="12,0,0,0" MinWidth="142" Content="Проверить пинг" Click="MeasureClick" local:Glyph.Of="activity"
        
-        ToolTip="Измерить пинг через каждый сервер подписки. Результат — медиана трёх HTTPS-запросов в миллисекундах."/>
+        ToolTip="Измерить пинг через каждый сервер всех подписок. Результат — медиана трёх HTTPS-запросов в миллисекундах."/>
       <Grid x:Name="FilterBox">
        <TextBox x:Name="Filter" Padding="34,0,8,0" TextChanged="Search" AutomationProperties.Name="Поиск страны или сервера"/>
        <TextBlock x:Name="Hint" Text="Найти страну или сервер" Margin="37,0,0,0" Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
        <local:Glyph Kind="search" Width="15" Height="15" HorizontalAlignment="Left" Margin="13,0,0,0" Foreground="{StaticResource Muted}"/>
       </Grid>
      </DockPanel>
-     <Grid Grid.Row="2">
+     <Grid Grid.Row="3">
       <Border x:Name="Intro" Style="{StaticResource Card}">
        <StackPanel VerticalAlignment="Center" Margin="20,0">
         <local:Glyph x:Name="IntroSymbol" Kind="globe" Width="34" Height="34" HorizontalAlignment="Center" Foreground="{StaticResource Lilac}"/>
@@ -135,7 +140,7 @@
       </Grid>
       <TextBlock x:Name="Nothing" Text="Ничего не найдено" Foreground="{StaticResource Muted}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6,8,0,0"/>
      </Grid>
-     <DockPanel Grid.Row="3" Margin="0,14,0,0" Height="40">
+     <DockPanel Grid.Row="4" Margin="0,14,0,0" Height="40">
       <Button DockPanel.Dock="Right" x:Name="Done" Style="{StaticResource Primary}" Content="Готово" MinWidth="110" Click="DoneClick"/>
       <Button DockPanel.Dock="Right" x:Name="Test" Content="Проверить сервер" Click="TestClick" local:Glyph.Of="shield-check" Margin="16,0,10,0"
        ToolTip="Проверить HTTPS через выбранный сервер в локальном режиме. Системные маршруты не изменятся."/>

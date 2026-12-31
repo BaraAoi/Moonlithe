@@ -66,8 +66,8 @@ public partial class MainWindow
     {
         List<Choice> nodes=[new("","Общий выбор VPN")];
         if(subscription?.Active==true)
-            foreach(var group in subscription.Nodes.GroupBy(Profile.NodeKey).Where(g=>g.Count()==1))
-                nodes.Add(new(group.Key,group.First().Caption));
+            foreach(var (key,node,from) in subscription.Named())
+                nodes.Add(new(key,node.Caption+(subscription.Parts!=null?"   ·   "+from.Title:"")));
         if(rule!=null && nodes.All(n=>n.Key!=rule.ServerId))nodes.Add(new(rule.ServerId,"Сервер недоступен"));
         EditServer.ItemsSource=nodes;
         EditServer.SelectedValue=rule?.ServerId??"";

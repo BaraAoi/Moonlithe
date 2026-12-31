@@ -5,18 +5,13 @@ using System.Security.Cryptography;
 
 namespace Moonlithe;
 
-internal sealed record Subscription
+// What a provider says about its list, and how the list is kept fresh.
+internal record Origin
 {
     public string Title {get;init;}="Подписка";
     public string? Source {get;init;}
-    public List<VpnNode> Nodes {get;init;}=[];
-    public int Index {get;init;}
-    public bool Automatic {get;init;}
-    // A country code: the automatic choice stays inside this country. Empty means the whole list.
-    public string Area {get;init;}="";
     public bool Refresh {get;init;}
     public int Interval {get;set;}=12;
-    public bool Active {get;init;}
     public int Skipped {get;init;}
     public DateTimeOffset Updated {get;init;}
     public DateTimeOffset? Expires {get;set;}
@@ -25,17 +20,9 @@ internal sealed record Subscription
     public long? Upload {get;set;}
     public bool DeviceLimit {get;init;}
     public bool SendDeviceId {get;init;}
-    public PingReport? Ping {get;init;}
 
-    [JsonIgnore] public VpnNode Selected=>Nodes[Index];
-    internal bool Allowed(int i)=>Area=="" || Countries.Of(Nodes[i]).Code==Area;
-    // Servers without encryption or certificate checks are only taken when nothing else answers.
-    internal IEnumerable<int> Ranked(PingReport ping)=>Enumerable.Range(0,Nodes.Count).Where(i=>ping.Ms[i]>0 && Allowed(i))
-        .OrderBy(i=>Nodes[i].Weak).ThenBy(i=>ping.Ms[i]);
-    [JsonIgnore] internal int? Best=>Ping==null?null:Ranked(Ping).Select(i=>(int?)i).FirstOrDefault();
-    [JsonIgnore] public string Choice=>!Automatic?Selected.Caption:(Area==""?"Автовыбор":Countries.Get(Area).Name)+
-        (Best is int best?$"   ·   {Nodes[best].Caption}   ·   {Ping!.Ms[best]} мс":"");
     [JsonIgnore] public bool Expired=>Expires<=DateTimeOffset.UtcNow;
+    [JsonIgnore] internal bool Due=>Source!=null && Refresh && Updated.AddHours(Interval)<=DateTimeOffset.UtcNow;
     static string Size(long bytes)=>$"{bytes/1073741824.0:0.##} ГБ";
     [JsonIgnore] public string Traffic=>Download!=null||Upload!=null?"Использовано "+Size((Download??0)+(Upload??0))+(Total is long total?" из "+Size(total):""):Total is long limit?"Лимит "+Size(limit):"";
     [JsonIgnore] public string Term=>Expires is DateTimeOffset end?(Expired?"Истекла ":"До ")+end.ToLocalTime().ToString("dd.MM.yyyy"):"";
@@ -47,18 +34,141 @@ internal sealed record Subscription
             return both==""?"Нет данных о сроке и трафике":both;
         }
     }
+    protected void ValidateOrigin()
+    {
+        if(Title==null || Interval is <1 or >168)throw new InvalidDataException("Проверь список серверов подписки.");
+        if(Source!=null)SubscriptionParser.Link(Source);
+        if(Source==null && (Refresh||SendDeviceId))throw new InvalidDataException("Источник для обновлений не задан.");
+    }
+}
+
+// One of several subscriptions. Its servers stand together in the common list.
+internal sealed record Part : Origin
+{
+    public int Count {get;init;}
+    public Part(){}
+    internal Part(Origin about,int count):base(about)=>Count=count;
+    internal void Validate(){ValidateOrigin();if(Count is <1 or >SubscriptionParser.MaxNodes)throw new InvalidDataException("Проверь список серверов подписки.");}
+}
+
+// One subscription, or several of them as one list: then Parts tells which servers belong to which.
+// The choice, the ping, the map and the rules work with the common list and do not count subscriptions.
+internal sealed record Subscription : Origin
+{
+    internal const int MaxTotal=1024;
+    public List<VpnNode> Nodes {get;init;}=[];
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public List<Part>? Parts {get;init;}
+    public int Index {get;init;}
+    public bool Automatic {get;init;}
+    // A country code: the automatic choice stays inside this country. Empty means the whole list.
+    public string Area {get;init;}="";
+    // The automatic choice stays inside this subscription. Null means all of them.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public int? Only {get;init;}
+    public bool Active {get;init;}
+    public PingReport? Ping {get;init;}
+
+    public Subscription(){}
+    Subscription(Origin about):base(about){}
+
+    [JsonIgnore] public VpnNode Selected=>Nodes[Index];
+    [JsonIgnore] internal IReadOnlyList<Origin> Origins=>Parts!=null?Parts:[this];
+    int First(int part)=>Parts==null?0:Parts.Take(part).Sum(p=>p.Count);
+    internal int PartOf(int node)
+    {
+        int part=0;
+        if(Parts!=null)while(part<Parts.Count-1 && node>=Parts[part].Count)node-=Parts[part++].Count;
+        return part;
+    }
+    internal Origin OriginOf(int node)=>Origins[PartOf(node)];
+    bool Within(int i)=>(Area=="" || Countries.Of(Nodes[i]).Code==Area) && (Only==null || PartOf(i)==Only);
+    // An expired subscription does not stop the others: its servers are just left out.
+    internal bool Usable(int i)=>Parts==null || !OriginOf(i).Expired;
+    internal bool Allowed(int i)=>Within(i) && Usable(i);
+    // Servers without encryption or certificate checks are only taken when nothing else answers.
+    internal IEnumerable<int> Ranked(PingReport ping)=>Enumerable.Range(0,Nodes.Count).Where(i=>ping.Ms[i]>0 && Allowed(i))
+        .OrderBy(i=>Nodes[i].Weak).ThenBy(i=>ping.Ms[i]);
+    [JsonIgnore] internal int? Best=>Ping==null?null:Ranked(Ping).Select(i=>(int?)i).FirstOrDefault();
+    [JsonIgnore] public string Choice=>!Automatic?Selected.Caption:(Area==""?"Автовыбор":Countries.Get(Area).Name)+
+        (Best is int best?$"   ·   {Nodes[best].Caption}   ·   {Ping!.Ms[best]} мс":"");
+    // Servers that rules can point to. The same server may come from two subscriptions and is one server then.
+    // Two alike inside one list stay ambiguous.
+    internal IEnumerable<(string Key,VpnNode Node,Origin From)> Named()=>
+        Enumerable.Range(0,Nodes.Count).GroupBy(i=>Profile.NodeKey(Nodes[i]))
+            .Where(g=>g.GroupBy(PartOf).All(p=>p.Count()==1))
+            .Select(g=>(g.Key,g.OrderByDescending(Usable).First())).Select(x=>(x.Key,Nodes[x.Item2],OriginOf(x.Item2)));
 
     internal void Validate()
     {
-        if(Nodes.Count is <1 or >SubscriptionParser.MaxNodes || Index<0 || Index>=Nodes.Count || Interval is <1 or >168)
-            throw new InvalidDataException("Проверь список серверов подписки.");
-        if(Source!=null)SubscriptionParser.Link(Source);
-        if(Source==null && (Refresh||SendDeviceId))throw new InvalidDataException("Источник для обновлений не задан.");
+        if(Nodes.Count is <1 or >MaxTotal || Parts==null && Nodes.Count>SubscriptionParser.MaxNodes || Index<0 || Index>=Nodes.Count)
+            throw new InvalidDataException(Nodes.Count>MaxTotal?$"Во всех подписках вместе может быть до {MaxTotal} серверов. Удали лишнюю подписку.":"Проверь список серверов подписки.");
+        ValidateOrigin();
+        if(Parts!=null)
+        {
+            foreach(var part in Parts)part.Validate();
+            if(Parts.Count<2 || Parts.Sum(p=>p.Count)!=Nodes.Count)throw new InvalidDataException("Проверь список подписок.");
+        }
+        if(Only!=null && (Parts==null || Only<0 || Only>=Parts.Count))throw new InvalidDataException("Проверь список подписок.");
         if(Ping!=null && (Ping.Ms==null || Ping.Ms.Length!=Nodes.Count || Ping.Ms.Any(m=>m is <=0 or >60000)))
             throw new InvalidDataException("Проверь сохранённые результаты пинга.");
         foreach(var n in Nodes)n.Validate();
-        if(Area==null || Area!="" && !Enumerable.Range(0,Nodes.Count).Any(Allowed))throw new InvalidDataException("В списке больше нет серверов выбранной страны. Выбери другую.");
+        if(Area==null || Area!="" && !Enumerable.Range(0,Nodes.Count).Any(Within))throw new InvalidDataException("В списке больше нет серверов выбранной страны. Выбери другую.");
     }
+
+    // One of the lists as a subscription of its own.
+    internal Subscription Take(int part)
+    {
+        if(Parts==null)return this;
+        int from=First(part),count=Parts[part].Count;
+        bool here=Index>=from && Index<from+count;
+        return new(Parts[part]){Nodes=Nodes.GetRange(from,count),Active=Active,Automatic=Automatic||!here,Index=here?Index-from:0,
+            Ping=Ping==null?null:Ping with {Ms=Ping.Ms[from..(from+count)]}};
+    }
+    // The choice follows its server to the new place, and what is known about the ping stays.
+    Subscription Join(List<Subscription> lists,VpnNode chosen,int? only)
+    {
+        var nodes=lists.SelectMany(x=>x.Nodes).ToList();
+        int index=nodes.IndexOf(chosen);
+        var last=lists.Select(x=>x.Ping).OfType<PingReport>().MaxBy(x=>x.Checked);
+        var ping=last==null?null:last with {Ms=lists.SelectMany(x=>x.Ping?.Ms??new int?[x.Nodes.Count]).ToArray(),
+            Recheck=lists.Any(x=>x.Ping==null || x.Ping.Recheck)};
+        bool several=lists.Count>1;
+        var joined=new Subscription(several?new Origin{Title=Ui.Count(lists.Count,"подписка","подписки","подписок"),Updated=lists.Max(x=>x.Updated)}:lists[0])
+        {
+            Nodes=nodes,Parts=several?lists.Select(x=>new Part(x,x.Nodes.Count)).ToList():null,
+            Index=Math.Max(0,index),Automatic=Automatic||index<0,Area=index<0 && !Automatic?"":Area,Only=several?only:null,Active=Active,Ping=ping
+        };
+        return index<0 && ping!=null?joined.WithPing(ping):joined;
+    }
+    List<Subscription> Lists()=>Enumerable.Range(0,Origins.Count).Select(Take).ToList();
+    static string Free(string title,IEnumerable<Subscription> others)
+    {
+        string name=title;
+        for(int n=2;others.Any(x=>x.Title==name);n++)name=$"{title} {n}";
+        return name;
+    }
+    internal Subscription Add(Subscription next)
+    {
+        var lists=Lists();
+        lists.Add(next with {Title=Free(next.Title,lists),Ping=null});
+        return Join(lists,Selected,Only);
+    }
+    // next: the same subscription with a fresh list, or another one in its place.
+    internal Subscription Put(int part,Subscription next,bool other=false)
+    {
+        var lists=Lists();
+        bool here=PartOf(Index)==part;
+        lists[part]=next with {Title=Free(next.Title,lists.Where((_,i)=>i!=part))};
+        var joined=Join(lists,!here?Selected:other && !Automatic?new():next.Selected,Only);
+        return other?joined.Loosen():joined;
+    }
+    internal Subscription? Drop(int part)
+    {
+        var lists=Lists();
+        lists.RemoveAt(part);
+        return lists.Count==0?null:Join(lists,Selected,Only==part?null:Only>part?Only-1:Only).Loosen();
+    }
+    // The chosen country may have gone together with its subscription.
+    Subscription Loosen()=>Area!="" && !Enumerable.Range(0,Nodes.Count).Any(Within)?this with {Area=""}:this;
 
     // The provider may give the same server another address on every request. Without this the
     // manual choice and the rules pinned to a server would be lost with each update.
@@ -106,9 +216,17 @@ internal sealed record Subscription
         if(best<0)throw new InvalidDataException(PingTest.NoAnswer);
         return best;
     }
+    void Refuse(Origin over)=>throw new InvalidDataException(Parts==null?"Срок подписки истёк. Обнови список серверов.":$"Срок подписки «{over.Title}» истёк. Обнови её или выбери сервер другой подписки.");
     internal void EnsureCurrent()
     {
-        if(Expired)throw new InvalidDataException("Срок подписки истёк. Обнови список серверов.");
+        if(Parts==null || !Automatic){if(OriginOf(Index).Expired)Refuse(OriginOf(Index));}
+        else if(Origins.All(x=>x.Expired) || Only is int only && Parts[only].Expired)Refuse(Parts[Only??0]);
+    }
+    // The servers that rules point to must not belong to an expired subscription either.
+    internal void EnsureCurrent(Profile plan)
+    {
+        foreach(var (key,_,from) in Named())
+            if(from.Expired && plan.Rules.Any(r=>r.Mode==Route.Vpn && r.ServerId==key))Refuse(from);
     }
     internal Subscription WithPing(PingReport report)=>this with {Ping=report,
         Index=Automatic && Ranked(report).Select(i=>(int?)i).FirstOrDefault() is int best?best:Index};
@@ -249,7 +367,7 @@ internal sealed class SubscriptionStore
 
     static byte[] Read(string path,string tag)
     {
-        if(new FileInfo(path).Length>4*1024*1024)throw new InvalidDataException("Профиль слишком большой.");
+        if(new FileInfo(path).Length>16*1024*1024)throw new InvalidDataException("Профиль слишком большой.");
         return ProtectedData.Unprotect(File.ReadAllBytes(path),Encoding.UTF8.GetBytes(tag),DataProtectionScope.CurrentUser);
     }
     static void Write(string path,byte[] plain,string tag,bool replace=true)

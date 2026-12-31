@@ -89,6 +89,21 @@ internal static partial class Tests
                 Click(w.Update);await Until(()=>w.Result.Text.StartsWith("Серверов —"),"the list is updated");
                 var saved=new SubscriptionStore(folder).Load()!;
                 Check(saved.Nodes.Count==w.CountryList.Keys.Where(k=>k!="").Sum(k=>saved.Nodes.Count(n=>Countries.Of(n).Code==k)) && saved.Automatic && saved.Active,"the choice is saved");
+                // The same provider once more, as another subscription next to the first one.
+                int alone=saved.Nodes.Count;
+                Click(w.More);w.Input.Password=link+"#second";Click(w.ImportButton);
+                await Until(()=>w.Tabs.Keys.Count==3,"a second subscription is added: "+string.Join(", ",new[]{"-1","0","1"}.Select(k=>((PlaceTile?)w.Tabs.Item(k))?.Note)));
+                await Task.Delay(1500);Snap("live-second");
+                Check(w.PingButton.Content.ToString()!.EndsWith("из "+(alone+new SubscriptionStore(folder).Load()!.Parts![1].Count)),"one test for all servers: "+w.PingButton.Content);
+                await Until(()=>w.PingButton.Content.ToString()=="Проверить пинг","all subscriptions are measured",58);
+                Click(w.Tabs.Item("-1"));await Task.Delay(700);Snap("live-both");
+                Console.WriteLine(w.Result.Text);
+                Click(w.Update);await Until(()=>w.Update.IsEnabled,"all lists are updated");
+                Console.WriteLine(w.Result.Text);
+                saved=new SubscriptionStore(folder).Load()!;
+                Check(saved.Parts!.Count==2 && saved.Named().Count()>0 && saved.Best!=null,$"both are saved, {saved.Named().Count()} servers for rules of {saved.Nodes.Count}");
+                Click(w.More);w.Input.Password=link+"#second";Click(w.ImportButton);
+                await Until(()=>w.Result.Text.StartsWith("Эта подписка уже есть"),"the same link again only updates the list");
             }
             catch(Exception e){error=e;}
             finally{w.Close();app.Shutdown();if(Directory.Exists(folder))Directory.Delete(folder,true);}
