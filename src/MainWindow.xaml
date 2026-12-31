@@ -71,8 +71,11 @@
              </StackPanel>
             </Border>
           </Grid>
-          <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,8,21" Padding="17,12">
+          <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,8,22" Padding="11,0" Height="62">
             <DockPanel><local:ModePicker x:Name="GlobalMode" DockPanel.Dock="Right"/>
+                <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource Tint}" BorderBrush="{StaticResource Rim}" BorderThickness="1" Margin="0,0,12,0">
+                    <local:Glyph Kind="globe" Foreground="#CFC8FF" HorizontalAlignment="Center"/>
+                </Border>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
                     <TextBlock Text="Все остальные подключения" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="Когда ни одно правило не подошло" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,3,0,0"/>

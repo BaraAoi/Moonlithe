@@ -94,7 +94,7 @@ public partial class MainWindow
     {
         if(dpiCancel?.IsCancellationRequested==true)return;
         HeroTitle.Text=confirm?"Проверяю лучшие стратегии…":"Подбираю Анти-DPI…";
-        HeroLine.Text=$"{done+1} из {total}   ·   {name}   ·   Esc для отмены";
+        HeroLine.Text=$"{done+1} из {total}   ·   {name}";
     }
 
     internal void ShowSelection(DpiSelection result,bool happ)

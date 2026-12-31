@@ -69,9 +69,9 @@ internal static class Program
         using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Moonlithe.Show");
         if(!first)
         {
-            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.IceBeta2",out var _))
+            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.IceBeta3",out var _))
             {
-                MessageBox.Show("Уже работает другая версия Moonlithe. Подключение сохранено.\n\nДля перехода на Ice Beta 2 выбери «Выйти» в меню значка Moonlithe в трее и снова запусти этот файл. При выходе VPN отключится.",
+                MessageBox.Show("Уже работает другая версия Moonlithe. Подключение сохранено.\n\nДля перехода на Ice Beta 3 выбери «Выйти» в меню значка Moonlithe в трее и снова запусти этот файл. При выходе VPN отключится.",
                     Edition.Title,MessageBoxButton.OK,MessageBoxImage.Information);
                 return 0;
             }
@@ -81,7 +81,7 @@ internal static class Program
         using var strategies=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasStrategySelection");
         using var rtc=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasRtcProbe");
         using var modules=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasModules");
-        using var ice=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.IceBeta2");
+        using var ice=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.IceBeta3");
         try
         {
             var app=new App();app.InitializeComponent();

@@ -1,6 +1,6 @@
 # Components
 
-The night landscape uses the [near side of the Moon, LRO mosaic](https://commons.wikimedia.org/wiki/File:Moon_nearside_LRO.jpg), NASA / GSFC / Arizona State University. Public domain in the United States. The original JPEG is bundled locally and framed and tinted by Moonlithe at display time.
+The Moon and landscape are original vector drawings rendered locally by Moonlithe.
 
 Moonlithe runs the selected upstream programs as separate processes. The release includes the notices in this directory.
 

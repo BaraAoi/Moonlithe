@@ -207,7 +207,7 @@ internal static partial class Tests
             var sample=new DpiSample("ALT7",probes,probes.Select(t=>new ProbeResult(t.Name,true,"OK",154)).ToArray());
             w.SelectionProgress("GENERAL",1,24,false,sample);
             Snap("dpi",896,586);
-            Check(w.HeroLine.Text.Contains("GENERAL"),"inline DPI selection progress");
+            Check(w.HeroLine.Text=="2 из 24   ·   GENERAL","inline DPI selection progress without keyboard hint");
             w.ShowPage(2);
             w.ShowSelection(new DpiSelection(sample,[sample],[sample]),false);
             Snap("result");

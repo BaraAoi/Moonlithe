@@ -1,34 +1,60 @@
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace Moonlithe;
 
 // Scalable alpine night, painted locally and cached by WPF.
 public sealed class Nightscape : FrameworkElement
 {
-    // Load the bundled LRO mosaic once. Keep its relief visible at small
-    // sizes and match the luminous sky without a solid black backdrop.
-    static readonly Lazy<ImageBrush> Moon=new(()=>{
-        var image=new BitmapImage();
-        image.BeginInit();
-        image.UriSource=new Uri("pack://application:,,,/Moonlithe;component/MoonLro.jpg");
-        image.DecodePixelWidth=384;
-        image.CacheOption=BitmapCacheOption.OnLoad;
-        image.EndInit();
-        var grey=new FormatConvertedBitmap(image,PixelFormats.Gray8,null,0);
-        int width=grey.PixelWidth,height=grey.PixelHeight;
-        var pixels=new byte[width*height];
-        grey.CopyPixels(pixels,width,0);
-        for(int i=0;i<pixels.Length;i++)
-            pixels[i]=(byte)Math.Clamp(95+pixels[i]*1.17,0,255);
-        var texture=BitmapSource.Create(width,height,96,96,PixelFormats.Gray8,null,pixels,width);
-        var brush=new ImageBrush(texture){Viewbox=new Rect(.012,.012,.976,.976)};
-        brush.Freeze();
-        return brush;
-    });
+    // A single, reusable vector drawing in a 100 × 100 view box.
+    static readonly DrawingGroup Moon=DrawMoon();
+    static DrawingGroup DrawMoon()
+    {
+        var moon=new DrawingGroup();
+        using(var dc=moon.Open()){
+            var c=Ui.Color;
+            var center=new Point(50,50);
+            var light=new RadialGradientBrush(c("#FFFDF3").Color,c("#CDC6FF").Color){
+                Center=new Point(.29,.25),GradientOrigin=new Point(.29,.25),RadiusX=.77,RadiusY=.77
+            };
+            light.GradientStops.Insert(1,new GradientStop(c("#F7F1FF").Color,.54));
+            dc.DrawEllipse(light,null,center,50,50);
+            void Paint(string color,string path)=>dc.DrawGeometry(c(color),null,Geometry.Parse(path));
 
-    public Nightscape()=>RenderOptions.SetBitmapScalingMode(this,BitmapScalingMode.HighQuality);
+            // Soft, scalloped lunar seas and the shaded limb.
+            Paint("#509F91E7","M6 38 Q9 23 23 15 C28 13 29 19 36 17 C47 13 51 24 46 30 Q44 34 38 34 C32 34 34 42 27 42 C21 42 25 52 16 53 C12 54 12 47 7 47 Q4 45 6 38Z");
+            Paint("#40998DE0","M56 16 C54 10 63 10 67 15 Q69 19 75 20 C85 23 84 34 79 35 C75 36 79 42 72 43 Q65 43 64 36 C63 30 53 33 55 27 Q60 22 56 16Z");
+            Paint("#36A99CE8","M10 62 C15 56 22 61 23 65 Q24 70 33 70 C42 71 38 84 30 85 C24 86 13 75 10 62Z");
+            Paint("#489585DF","M77 9 A49 49 0 0 1 11 80 C46 106 108 57 77 9Z");
+            Paint("#C8FFFFFF","M3 47 A47 47 0 0 1 59 4 Q14 1 3 47Z");
+
+            void Crater(double x,double y,double rx,double ry,double angle=0)
+            {
+                dc.PushTransform(new RotateTransform(angle,x,y));
+                dc.DrawEllipse(c("#ACFFFFFF"),null,new Point(x,y+ry*.24),rx,ry);
+                dc.DrawEllipse(c("#809189D5"),null,new Point(x,y),rx,ry);
+                dc.DrawEllipse(c("#70F4EFFF"),null,new Point(x+rx*.09,y+ry*.17),rx*.88,ry*.80);
+                dc.Pop();
+            }
+            Crater(28,27,9,7,-38);
+            Crater(36,13,3.8,2.4,-20);
+            Crater(16,43,3.4,4.6,13);
+            Crater(34,44,2.7,2.7);
+            Crater(40,41,1.4,1.4);
+            Crater(70,23,5.8,4.2,36);
+            Crater(85,30,3,4.6,-32);
+            Crater(75,63,10,8,-61);
+            Crater(60,70,3.7,3.3,-25);
+            Crater(26,73,5.8,4,43);
+            Crater(34,63,1.9,1.9);
+            dc.DrawEllipse(null,new Pen(c("#E6FFFCFF"),1.5),center,49.25,49.25);
+            Paint("#FFFFFF","M14 5 Q15 15 22 16 Q15 17 14 27 Q13 17 6 16 Q13 15 14 5Z");
+            Paint("#FFFFFF","M98 39 Q98 44 102 45 Q98 46 98 51 Q97 46 93 45 Q97 44 98 39Z");
+        }
+        moon.Freeze();
+        return moon;
+    }
+
     bool active;
     // The picture is large. It is painted again only when it changes.
     public bool Active {get=>active;set{if(active!=value){active=value;InvalidateVisual();}}}
@@ -59,9 +85,12 @@ public sealed class Nightscape : FrameworkElement
         }
         Halo(r*2.45,Active?"#94C5FAFF":"#94F2DAFF");
         Halo(r*1.35,"#EDF7F7FF");
-        dc.DrawEllipse(Moon.Value,new Pen(c("#90FFFFFF"),.75),new Point(x,y),r,r);
-        var tint=new LinearGradientBrush(Tone("#23FFF8F2"),Tone(Active?"#577EDDDC":"#4DACA4F0"),82);
-        dc.DrawEllipse(tint,null,new Point(x,y),r,r);
+        dc.PushTransform(new TranslateTransform(x-r,y-r));
+        dc.PushTransform(new ScaleTransform(r/50,r/50));
+        dc.DrawDrawing(Moon);
+        if(Active) dc.DrawEllipse(c("#4385EFE5"),null,new Point(50,50),50,50);
+        dc.Pop();
+        dc.Pop();
         void Ridge(double[] points, string back,string front,bool pines)
         {
             var geo=new StreamGeometry();
