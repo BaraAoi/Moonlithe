@@ -8,8 +8,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>Moonlithe</AssemblyName>
     <RootNamespace>Moonlithe</RootNamespace>
-    <Version>0.5.3-beta.1</Version>
-    <FileVersion>0.5.3.1</FileVersion>
+    <Version>0.5.3-beta.2</Version>
+    <FileVersion>0.5.3.2</FileVersion>
     <Product>Moonlithe Ice Beta</Product>
     <AssemblyTitle>Moonlithe Ice Beta</AssemblyTitle>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>

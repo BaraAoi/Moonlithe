@@ -40,6 +40,17 @@ internal static class Program
             return Session.Serve(args[1],pid).GetAwaiter().GetResult();
 
         if(args is ["--subscriptions"])return ShowSubscriptions();
+        if(args is ["--edge"])
+        {
+            try{new SubscriptionStore().Adopt();return EdgeSites.Run();}
+            catch(Exception e)
+            {
+                MessageBox.Show(e is InvalidOperationException?Engines.Brief(e.Message):"Не удалось открыть отдельное окно. Проверь подписку.",
+                    "Moonlithe · Edge",MessageBoxButton.OK,MessageBoxImage.Warning);
+                return 1;
+            }
+        }
+
         // Explicit handover only. Wait for the user to exit the old UI. Never
         // kill a process, alter its settings, or start a second network worker.
         bool resume=args is ["--resume-after",_];
@@ -58,9 +69,9 @@ internal static class Program
         using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Moonlithe.Show");
         if(!first)
         {
-            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.IceBeta",out var _))
+            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.IceBeta2",out var _))
             {
-                MessageBox.Show("Уже работает другая версия Moonlithe. Подключение сохранено.\n\nДля перехода на Ice Beta выбери «Выйти» в меню значка Moonlithe в трее и снова запусти этот файл. При выходе VPN отключится.",
+                MessageBox.Show("Уже работает другая версия Moonlithe. Подключение сохранено.\n\nДля перехода на Ice Beta 2 выбери «Выйти» в меню значка Moonlithe в трее и снова запусти этот файл. При выходе VPN отключится.",
                     Edition.Title,MessageBoxButton.OK,MessageBoxImage.Information);
                 return 0;
             }
@@ -70,7 +81,7 @@ internal static class Program
         using var strategies=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasStrategySelection");
         using var rtc=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasRtcProbe");
         using var modules=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasModules");
-        using var ice=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.IceBeta");
+        using var ice=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.IceBeta2");
         try
         {
             var app=new App();app.InitializeComponent();

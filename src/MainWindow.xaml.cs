@@ -176,22 +176,21 @@ public partial class MainWindow : Window
             foreach(var row in rows){row.Picker.Set(row.Rule.Mode);row.Note.Text=ModuleLabel(row.Rule)+row.Rule.Summary;}
             return;
         }
-        var known=rows.Select(r=>r.Rule).ToHashSet();bool fresh=!icons && term=="" && known.Count>0 && found.Count(r=>!known.Contains(r))==1;
         Rows.Children.Clear();rows.Clear();
         int n=0;
         foreach(var rule in found)
         {
-            // Every rule is a card of its own. The whole card answers the pointer.
-            var line=new Border{Style=(Style)FindResource("Card"),Padding=new Thickness(0,0,11,0),Height=58,Margin=new Thickness(0,0,10,8)};
+            var line=new Border{BorderBrush=Brush("Rim"),BorderThickness=new Thickness(0,n++>0?1:0,0,0),Padding=new Thickness(2,0,2,0), Height=58};
             var dock=new DockPanel();
-            var picker=new ModePicker();picker.Set(rule.Mode);
-            picker.Chosen+=value=>{rule.Mode=value; Changed();};
-            DockPanel.SetDock(picker,Dock.Right);dock.Children.Add(picker);
-            var edit=new Button{Style=(Style)FindResource("IconButton"),ToolTip="Изменить или удалить правило",Margin=new Thickness(6,0,9,0),Opacity=.5};
+            var edit=new Button{Style=(Style)FindResource("IconButton"),ToolTip="Изменить или удалить правило",Margin=new Thickness(9,0,1,0)};
             Ui.Icon(edit,"edit");System.Windows.Automation.AutomationProperties.SetName(edit,"Изменить "+rule.Name);
             edit.Click+=(_,_)=>OpenEdit(rule);
             DockPanel.SetDock(edit,Dock.Right);dock.Children.Add(edit);
-            var item=new Button{Style=(Style)FindResource("RowFace"),ToolTip="Изменить   ·   "+string.Join(", ",rule.Targets().Take(8))};
+            var picker=new ModePicker();picker.Set(rule.Mode);
+            picker.Chosen+=value=>{rule.Mode=value; Changed();};
+            DockPanel.SetDock(picker,Dock.Right);dock.Children.Add(picker);
+            var item=new Button{Style=(Style)FindResource("Ghost"),Foreground=Brush("Ink"),Padding=new Thickness(7,0,8,0),Margin=new Thickness(0,4,8,4),
+                HorizontalContentAlignment=HorizontalAlignment.Stretch,ToolTip="Изменить   ·   "+string.Join(", ",rule.Targets().Take(8))};
             item.Click+=(_,_)=>OpenEdit(rule);
             var left=new DockPanel();
             var icon=Brands.Tile(rule.Name,rule.Targets());
@@ -203,30 +202,13 @@ public partial class MainWindow : Window
                 FontSize=12,Foreground=Brush("Muted"),TextTrimming=TextTrimming.CharacterEllipsis};
             labels.Children.Add(note);rows.Add((rule,Look(rule),picker,note));
             left.Children.Add(labels);item.Content=left;dock.Children.Add(item);
-            void Hover(bool on)
-            {
-                Motion.Tint(line,Border.BackgroundProperty,on?Ui.Color("#212028"):Brush("Panel"),IsLoaded);
-                Motion.Tint(line,Border.BorderBrushProperty,on?Brush("Edge"):Brush("Rim"),IsLoaded);
-                Motion.To(edit,OpacityProperty,on?1:.5,160,Motion.Out,IsLoaded);
-            }
-            line.MouseEnter+=(_,_)=>Hover(true);line.MouseLeave+=(_,_)=>Hover(false);
             line.Child=dock;Rows.Children.Add(line);
-            // A rule that has just been added comes in. The others stay where they are.
-            if(fresh && !known.Contains(rule))Motion.Arrive(line,0);
-            n++;
         }
         if(n==0)Rows.Children.Add(new TextBlock{Text=term.Length==0?"Здесь появятся твои правила. Нажми «Добавить».":"Совпадений нет. Измени запрос или добавь правило.",
             Foreground=Brush("Muted"),HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(12,30,12,30)});
         Count.Text=term.Length==0?n.ToString():$"{n} из {settings.Rules.Count}";
     }
     void Search(object sender,TextChangedEventArgs e){if(Rows!=null)BuildRows();}
-    // A wide window has room for two cards side by side.
-    void ListSized(object sender,SizeChangedEventArgs e){if(Rows!=null)Rows.Columns=ListScroll.ActualWidth>=1180?2:1;}
-    void ListMoved(object sender,ScrollChangedEventArgs e)
-    {
-        Motion.To(ListTop,OpacityProperty,ListScroll.VerticalOffset>1?1:0,160,Motion.Out,IsLoaded);
-        Motion.To(ListEnd,OpacityProperty,ListScroll.VerticalOffset<ListScroll.ScrollableHeight-1?1:0,160,Motion.Out,IsLoaded);
-    }
     internal void ShowPage(int index)
     {
         page=index;
@@ -334,6 +316,7 @@ public partial class MainWindow : Window
     {
         networkVersion++;
         ServiceResult.Visibility=Visibility.Collapsed;
+        SiteStatus.Visibility=Visibility.Collapsed;
     }
     async void ServiceClick(object sender,RoutedEventArgs e)
     {

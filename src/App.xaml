@@ -148,20 +148,6 @@
             </ControlTemplate>
         </Setter.Value></Setter>
     </Style>
-    <!-- The left part of a rule. Its card answers the pointer, so the button itself has no face. -->
-    <Style TargetType="Button" x:Key="RowFace" BasedOn="{StaticResource Ghost}">
-        <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Padding" Value="9,0,8,0"/><Setter Property="Margin" Value="1"/>
-        <Setter Property="Template"><Setter.Value>
-            <ControlTemplate TargetType="Button">
-                <Border x:Name="Face" Background="Transparent" CornerRadius="12" BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
-                    <ContentPresenter VerticalAlignment="Center"/>
-                </Border>
-                <ControlTemplate.Triggers>
-                    <Trigger Property="local:FocusRing.Shown" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Mark}"/></Trigger>
-                </ControlTemplate.Triggers>
-            </ControlTemplate>
-        </Setter.Value></Setter>
-    </Style>
     <!-- A row of the catalog. Tag holds the tile of the service. -->
     <Style TargetType="Button" x:Key="Pick" BasedOn="{StaticResource Ghost}">
         <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Background" Value="#0BFFFFFF"/><Setter Property="Height" Value="52"/><Setter Property="Padding" Value="9,0,12,0"/>

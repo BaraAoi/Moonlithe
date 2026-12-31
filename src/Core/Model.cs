@@ -29,7 +29,7 @@ public sealed class Rule
         return copy;
     }
 
-    [JsonIgnore] public string Summary => string.Join("  ·  ", Domains.Concat(Apps).Concat(Addresses).Take(1))
+    [JsonIgnore] public string Summary => string.Join("  ·  ", Apps.Concat(Domains).Concat(Addresses).Take(2))
         + (Apps.Length + Domains.Length + Addresses.Length > 2 ? $"  +{Apps.Length+Domains.Length+Addresses.Length-2}" : "");
 
     public static Rule Create(string name, string targets, Route mode)

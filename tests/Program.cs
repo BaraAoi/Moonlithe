@@ -46,7 +46,6 @@ internal static partial class Tests
             else if(args.Contains("--subscription-window"))SubscriptionLive();
             else if(args.Contains("--subscription"))LiveSubscription().GetAwaiter().GetResult();
             else if(args.Contains("--engines-window"))EnginesWindow();
-            else if(args.Contains("--film-night"))FilmNight();
             else if(args.Contains("--protocols"))Protocols().GetAwaiter().GetResult();
             else if(args.Contains("--engines-live"))EnginesLive().GetAwaiter().GetResult();
             else
@@ -135,8 +134,10 @@ internal static partial class Tests
         if(parts.Contains("main"))
         {
             Snap("main");
+            Check(state.Rules.First(r=>r.Name=="Discord").Summary.StartsWith("Discord.exe  ·  discord.com"),"classic rule summary keeps applications visible");
             w.Landscape.Active=true;
             Snap("moon-on");
+            Check(!w.Landscape.HasAnimatedProperties && System.Windows.Media.VisualTreeHelper.GetChildrenCount(w.Landscape)==0,"static landscape without moving layers");
             w.Landscape.Active=false;
             Check(w.Rows.Children.Count==state.Rules.Count,"all rules displayed");
             w.FindBox.Text="Discord.exe";Check(w.Rows.Children.Count==1,"search by application");
@@ -225,6 +226,7 @@ internal static partial class Tests
             root=(FrameworkElement)w.Content;
             w.ShowPage(0);w.subscription=DemoWorld() with {Area="NL"};w.ShowSubscription();
             Snap("main-server");Snap("main-wide",1920,1040);
+            Check(w.Rows.Orientation==System.Windows.Controls.Orientation.Vertical && w.Rows.Children.OfType<System.Windows.Controls.Border>().All(row=>row.Height==58 && ((System.Windows.Controls.DockPanel)row.Child).Children[0] is Button),"single column and rightmost edit button even at full width");
             w.ShowPage(1);Snap("server-page");Snap("server-page-small",896,586);
             w.subscription=Two();w.ShowSubscription();Snap("server-several");
             Check(w.SubscriptionTitle.Text=="Рабочая и ещё 1" && w.ServerPlace.Text=="Нидерланды" && w.ServerNode.Text.Contains("Office 1") && w.SubscriptionInfo.Text.StartsWith("Использовано 1 ГБ"),"the page of the server with several subscriptions");

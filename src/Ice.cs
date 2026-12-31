@@ -131,6 +131,7 @@ public sealed class Glyph : FrameworkElement
             Leave();
             DependencyObject? up=this;
             while(up!=null && up is not ButtonBase)up=VisualTreeHelper.GetParent(up);
+            if(up is FrameworkElement {Name:"Connect"})return;
             host=up as UIElement;
             if(host!=null){host.MouseEnter+=Enter;host.MouseLeave+=Rest;}
         };
