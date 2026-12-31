@@ -9,12 +9,13 @@ internal static class SubscriptionParser
 {
     internal const int MaxBytes=2*1024*1024;
     internal const int MaxNodes=256;
-    internal const string ProtectedLink="Это специальная ссылка Happ. Нужна обычная HTTPS-ссылка от провайдера или открытый профиль VLESS.";
+    internal const string ProtectedLink="Ссылка зашифрована для приложения Happ, ключ к ней есть только у него. Попроси у провайдера обычную ссылку https://.";
     internal const string Limit="Провайдер сообщил, что лимит устройств исчерпан. Действующая подписка сохранена.";
     internal const string Device="Провайдер требует идентификатор устройства (HWID). Без него список не выдан.";
-    internal const string Unavailable="Нет совместимых серверов. Нужен VLESS по TCP с REALITY или TLS либо gRPC с TLS.";
+    internal const string Unavailable="В ответе нет подходящих серверов. Moonlithe понимает VLESS, VMess, Trojan, Shadowsocks, Hysteria, TUIC, AnyTLS, WireGuard, SOCKS5 и HTTP.";
+    internal const string AmneziaPremium="Этот ключ работает только в приложении Amnezia: адреса серверов выдаёт её собственный сервис.";
     static readonly UTF8Encoding Strict=new(false,true);
-    static string Decode(string text)
+    internal static string Decode(string text)
     {
         string normalized=string.Concat(text.Where(c=>!char.IsWhiteSpace(c))).Replace('-','+').Replace('_','/');
         normalized=normalized.PadRight((normalized.Length+3)/4*4,'=');
@@ -29,17 +30,80 @@ internal static class SubscriptionParser
             throw new InvalidDataException("Предел размера подписки — 2 МБ.");
         var text=raw.Trim().TrimStart('\uFEFF').Trim();
         if(text.Length==0)throw new InvalidDataException("Пустая подписка.");
-        if(text.StartsWith("happ://",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException(ProtectedLink);
-        return text;
+        return text.Contains('\n')?text:Unwrap(text);
     }
 
-    internal static bool IsLink(string input)=>input.StartsWith("https://",StringComparison.OrdinalIgnoreCase);
+    // «Open in the app» links carry an ordinary address: happ://add/https://…, clash://install-config?url=…, sub://BASE64
+    static string Unwrap(string text)
+    {
+        var parts=Regex.Match(text,@"\A(?<app>[a-zA-Z][a-zA-Z0-9.+-]*)://(?<rest>.+)\z");
+        if(!parts.Success || IsLink(text))return text;
+        string app=parts.Groups["app"].Value.ToLowerInvariant(),rest=parts.Groups["rest"].Value;
+        if(app=="happ" && rest.StartsWith("crypt",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException(ProtectedLink);
+        if(app=="vpn")return Amnezia(rest);
+        if(Schemes.Contains(app) || IsProxy(text))return text;
+        var query=Regex.Match(rest,@"[?&]url=(?<url>[^&#]+)");
+        string inner=query.Success?Uri.UnescapeDataString(query.Groups["url"].Value):
+            Uri.UnescapeDataString(Regex.Replace(rest,@"\A(?:add|import|install-config|install-sub|import-remote-profile|import-sub)/","",RegexOptions.IgnoreCase));
+        if(IsLink(inner))return inner;
+        try{inner=Decode(inner.Split('#','?')[0]).Trim();}catch(InvalidDataException){return text;}
+        return IsLink(inner) || inner.Contains("://")?inner:text;
+    }
+    // A key of AmneziaVPN: Base64 of the length and zlib data, inside is the JSON of its containers.
+    // Keys for Xray and plain WireGuard hold ordinary settings.
+    static string Amnezia(string key)
+    {
+        try
+        {
+            string normalized=key.Trim().Replace('-','+').Replace('_','/').TrimEnd('=');
+            var data=Convert.FromBase64String(normalized.PadRight((normalized.Length+3)/4*4,'='));
+            string json;
+            if(data.Length>4 && data[4]==0x78)
+            {
+                using var zip=new System.IO.Compression.ZLibStream(new MemoryStream(data,4,data.Length-4),System.IO.Compression.CompressionMode.Decompress);
+                var plain=new byte[MaxBytes+1];
+                int size=zip.ReadAtLeast(plain,plain.Length,false);
+                if(size>MaxBytes)throw new InvalidDataException("Предел размера подписки — 2 МБ.");
+                json=Strict.GetString(plain,0,size);
+            }
+            else json=Strict.GetString(data);
+            using var doc=JsonDocument.Parse(json);
+            var root=doc.RootElement;
+            string label=ServerJson.Str(root,"description");
+            var found=new System.Text.Json.Nodes.JsonArray();
+            bool amnezia=false;
+            if(root.TryGetProperty("containers",out var list) && list.ValueKind==JsonValueKind.Array)
+                foreach(var item in list.EnumerateArray())
+                    foreach(string kind in new[]{"xray","ssxray","wireguard","awg"})
+                    {
+                        string config=ServerJson.Str(item,kind,"last_config");
+                        if(config=="")continue;
+                        if(kind=="awg"){amnezia=true;continue;}
+                        var node=System.Text.Json.Nodes.JsonNode.Parse(config)!.AsObject();
+                        if(kind=="wireguard")
+                            node=new(){["endpoints"]=new System.Text.Json.Nodes.JsonArray(JsonSerializer.SerializeToNode(VpnConfig.Parse(node["config"]!.GetValue<string>()).Gateway(label)))};
+                        node["remarks"]=label;
+                        found.Add(node);
+                    }
+            if(found.Count>0)return found.ToJsonString();
+            throw new InvalidDataException(amnezia?ServerLinks.AmneziaWg:root.TryGetProperty("api_config",out _) || root.TryGetProperty("auth_data",out _)?AmneziaPremium:Unavailable);
+        }
+        catch(Exception e) when(e is FormatException or DecoderFallbackException or JsonException or InvalidOperationException or NullReferenceException || e is IOException)
+        {throw new InvalidDataException("Не удалось прочитать ключ Amnezia. Скопируй его целиком.");}
+    }
+    static readonly string[] Schemes=["vless","vmess","trojan","ss","ssr","hysteria","hysteria2","hy2","tuic","anytls","socks","socks5","wireguard","wg","naive","snell"];
+
+    internal static bool IsLink(string input)=>(input.StartsWith("https://",StringComparison.OrdinalIgnoreCase)||input.StartsWith("http://",StringComparison.OrdinalIgnoreCase)) && !IsProxy(input);
+    // http://name:password@host:port is a proxy server, not the address of a list.
+    static bool IsProxy(string input)=>Regex.IsMatch(input,@"\Ahttps?://[^/?#@\s]+:[^/?#@\s]*@[^/?#@\s]+:\d{1,5}/?(?:[?#].*)?\z",RegexOptions.IgnoreCase);
+    // Without HTTPS anybody on the way can read the list and replace the servers. The window asks before the first request.
+    internal static bool IsOpen(string link)=>Link(link).Scheme=="http";
     internal static Uri Link(string input)
     {
         if(input.Length>4096 || input.Any(c=>char.IsWhiteSpace(c)||char.IsControl(c)) || input.Contains('\\') ||
-            !Uri.TryCreate(input,UriKind.Absolute,out var uri) || uri.Scheme!="https" || uri.UserInfo!="" ||
+            !Uri.TryCreate(input,UriKind.Absolute,out var uri) || uri.Scheme is not ("https" or "http") || uri.UserInfo!="" ||
             uri.Port is <1 or >65535 || uri.IsLoopback || uri.Fragment.Contains("hwid",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Нужна HTTPS-ссылка на подписку без логина и пароля.");
+            throw new InvalidDataException("Нужна ссылка https:// на подписку без логина и пароля.");
         PublicTarget.Host(uri.IdnHost);
         return uri;
     }
@@ -49,7 +113,7 @@ internal static class SubscriptionParser
         if(Flag("x-hwid-max-devices-reached")||Flag("x-hwid-limit"))throw new InvalidDataException(Limit);
         if(Flag("x-hwid-not-supported"))throw new InvalidDataException(Device);
         if(status!=200)throw new InvalidDataException(status switch {
-            >=300 and <400=>"Сервер перенаправляет запрос. Используй прямую HTTPS-ссылку на подписку.",
+            >=300 and <400=>"Сервер перенаправляет запрос слишком много раз или на недопустимый адрес.",
             401 or 403=>"Доступ отклонён (HTTP "+status+"). Проверь срок действия и поддержку сторонних клиентов. Причина отказа не указана.",
             404 or 410=>"Провайдер не выдал подписку (HTTP "+status+"). Проверь ссылку и требования к клиенту.",
             429=>"Слишком много запросов. Повтори проверку позже.",
@@ -74,23 +138,36 @@ internal static class SubscriptionParser
         string text=Clean(raw);
         CheckMessage(text);
         if(text.StartsWith('<'))throw new InvalidDataException("Получена веб-страница. Нужна ссылка на данные подписки для стороннего клиента.");
-        if(!text.StartsWith('{') && !text.StartsWith('[') && !text.StartsWith('#') && !text.Contains("://"))
+        bool clash=ClashList.Matches(text);
+        if(!clash && !text.StartsWith('{') && !text.StartsWith('[') && !text.StartsWith('#') && !text.Contains("://"))
+        {
             text=Clean(Decode(text));
+            clash=ClashList.Matches(text);
+        }
         CheckMessage(text);
-        var nodes=new List<VlessNode>();
+        var nodes=new List<VpnNode>();
         var unique=new HashSet<string>(StringComparer.Ordinal);
         int skipped=0;
-        void Accept(Func<VlessNode> parse)
+        void Accept(Func<VpnNode> parse)
         {
-            VlessNode node;
+            VpnNode node;
             try {node=parse();node.Validate();}
-            catch(Exception e) when(e is InvalidDataException or FormatException or ArgumentException or InvalidOperationException or KeyNotFoundException or OverflowException)
+            catch(Exception e) when(e is InvalidDataException or FormatException or ArgumentException or InvalidOperationException or KeyNotFoundException or OverflowException or JsonException)
             {skipped++;return;}
             if(!unique.Add(node.Identity)){skipped++;return;}
             if(nodes.Count>=MaxNodes)throw new InvalidDataException("Слишком много серверов. Максимум 256.");
             nodes.Add(node);
         }
-        if(text[0] is '{' or '[')
+        // The file of a WireGuard client.
+        if(Regex.IsMatch(text,@"\A(?:[#;].*\s*)*\[Interface\]",RegexOptions.IgnoreCase))
+        {
+            if(Regex.IsMatch(text,@"^\s*(?:Jc|Jmin|Jmax|S1|S2|H1)\s*=",RegexOptions.IgnoreCase|RegexOptions.Multiline))throw new InvalidDataException(ServerLinks.AmneziaWg);
+            var file=VpnConfig.Parse(text);
+            Accept(()=>ServerLinks.Complete(new VpnNode{Kind="wireguard",Plain=true,Host=file.Endpoint,Port=file.Port,Guard=file},"WireGuard",1));
+        }
+        else if(clash)
+            foreach(var item in ClashList.Proxies(text))Accept(()=>ServerJson.Clash(item??throw new InvalidDataException(),nodes.Count+1));
+        else if(text[0] is '{' or '[')
         {
             try
             {
@@ -98,17 +175,20 @@ internal static class SubscriptionParser
                 void ReadOne(JsonElement config)
                 {
                     if(config.ValueKind!=JsonValueKind.Object){skipped++;return;}
-                    if(config.TryGetProperty("outbounds",out var outs) && outs.ValueKind==JsonValueKind.Array)
+                    if(config.TryGetProperty("servers",out var servers) && servers.ValueKind==JsonValueKind.Array)
+                        foreach(var server in servers.EnumerateArray())Accept(()=>ServerJson.Parse(server,"",nodes.Count+1));
+                    else if(config.TryGetProperty("outbounds",out _) || config.TryGetProperty("endpoints",out _))
                     {
-                        var proxies=outs.EnumerateArray().Where(o=>Str(o,"protocol")=="vless"||Str(o,"type")=="vless").ToList();
+                        var proxies=new[]{"outbounds","endpoints"}.Where(k=>config.TryGetProperty(k,out var part) && part.ValueKind==JsonValueKind.Array)
+                            .SelectMany(k=>config.GetProperty(k).EnumerateArray()).Where(ServerJson.IsServer).ToList();
                         if(proxies.Count==0){skipped++;return;}
                         foreach(var outbound in proxies)
                         {
-                            var label=proxies.Count==1 ? Str(config,"remarks") : "";
-                            Accept(()=>FromJson(outbound,label,nodes.Count+1));
+                            var label=proxies.Count==1 ? ServerJson.Str(config,"remarks") : "";
+                            Accept(()=>ServerJson.Parse(outbound,label,nodes.Count+1));
                         }
                     }
-                    else Accept(()=>FromJson(config,"",nodes.Count+1));
+                    else Accept(()=>ServerJson.Parse(config,"",nodes.Count+1));
                 }
                 if(doc.RootElement.ValueKind==JsonValueKind.Array)
                     foreach(var c in doc.RootElement.EnumerateArray())ReadOne(c);
@@ -130,8 +210,7 @@ internal static class SubscriptionParser
                         h.TryAdd(pair[0],pair[1]);
                     continue;
                 }
-                if(line.Length<=8192 && line.StartsWith("vless://",StringComparison.OrdinalIgnoreCase))
-                    Accept(()=>FromUri(line,nodes.Count+1));
+                if(line.Length<=16384)Accept(()=>ServerLinks.Parse(line,nodes.Count+1));
                 else skipped++;
             }
         }
@@ -141,7 +220,7 @@ internal static class SubscriptionParser
         {
             try{title=Decode(title[7..]);}catch(InvalidDataException){title="";}
         }
-        var result=new Subscription{Title=VlessNode.Display(title,"Подписка VLESS"),Nodes=nodes,
+        var result=new Subscription{Title=VpnNode.Display(title,"Подписка"),Nodes=nodes,
             Skipped=skipped,Updated=DateTimeOffset.UtcNow,DeviceLimit=string.Equals(h.GetValueOrDefault("x-hwid-active"),"true",StringComparison.OrdinalIgnoreCase)};
         if(int.TryParse(h.GetValueOrDefault("profile-update-interval"),out int interval)&&interval>0)result.Interval=Math.Clamp(interval,1,168);
         foreach(var part in (h.GetValueOrDefault("subscription-userinfo")??"").Split(';'))
@@ -157,88 +236,5 @@ internal static class SubscriptionParser
             }
         }
         return result;
-    }
-
-    static VlessNode Make(int index,string name,string host,int port,string id,string flow,
-        string security,string sni,string key,string sid,string fp,string? grpcService=null)
-    {
-        if(key.EndsWith('='))key=key[..^1];
-        if(security is not ("tls" or "reality") || (security=="reality")!=(key!=""))throw new InvalidDataException();
-        if(security=="reality" && sni=="")throw new InvalidDataException();
-        if(fp=="" && security=="reality")fp="chrome";
-        return new VlessNode{Name=VlessNode.Display(name,"Сервер "+index),Host=host,Port=port,Uuid=id,
-            Flow=flow,PublicKey=key,Sni=sni==""?host:sni,ShortId=sid,Fingerprint=fp,GrpcService=grpcService};
-    }
-    static VlessNode FromUri(string line,int index)
-    {
-        var uri=new Uri(line,UriKind.Absolute);
-        if(uri.AbsolutePath is not ("" or "/") || !uri.Scheme.Equals("vless"))throw new InvalidDataException();
-        var query=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-        foreach(var part in uri.Query.TrimStart('?').Split('&',StringSplitOptions.RemoveEmptyEntries))
-        {
-            var pair=part.Split('=',2);
-            if(pair.Length!=2||!query.TryAdd(Uri.UnescapeDataString(pair[0]),Uri.UnescapeDataString(pair[1])))throw new InvalidDataException();
-        }
-        string Get(string k)=>query.GetValueOrDefault(k)??"";
-        if(Get("type") is not ("" or "tcp" or "raw" or "grpc") || Get("encryption") is not ("" or "none")
-            || Get("headerType") is not ("" or "none") || Get("allowInsecure") is not ("" or "0" or "false")
-            || Get("insecure") is not ("" or "0" or "false") || Get("pqv")!="" || Get("ech")!="")throw new InvalidDataException();
-        bool grpc=Get("type")=="grpc";
-        if(grpc && (Get("mode") is not ("" or "gun") || Get("authority")!="" || Get("alpn") is not ("" or "h2")))
-            throw new InvalidDataException();
-        return Make(index,Uri.UnescapeDataString(uri.Fragment.TrimStart('#').Replace('+',' ')),uri.IdnHost,uri.Port,uri.UserInfo,
-            Get("flow"),Get("security"),Get("sni"),Get("pbk"),Get("sid"),Get("fp"),grpc?Get("serviceName"):null);
-    }
-
-    static JsonElement Child(JsonElement item,string key) =>
-        item.ValueKind==JsonValueKind.Object && item.TryGetProperty(key,out var v)?v:default;
-    static string Str(JsonElement item,string key)
-    {
-        var v=Child(item,key);
-        return v.ValueKind==JsonValueKind.String ? v.GetString()??"" : "";
-    }
-    static bool Yes(JsonElement e,string k)=>Child(e,k).ValueKind==JsonValueKind.True;
-    static int Port(JsonElement e,string key)=>int.Parse(Child(e,key).ToString());
-    static JsonElement Single(JsonElement el)
-    {
-        if(el.ValueKind!=JsonValueKind.Array || el.GetArrayLength()!=1)throw new InvalidDataException();
-        return el[0];
-    }
-    static VlessNode FromJson(JsonElement o,string name,int index)
-    {
-        if(name=="")name=Str(o,"remarks");
-        if(name=="")name=Str(o,"tag");
-        if(Str(o,"type")=="vless")
-        {
-            var tls=Child(o,"tls");var real=Child(tls,"reality");
-            var transport=Child(o,"transport");
-            bool isGrpc=Str(transport,"type")=="grpc";
-            if(!Yes(tls,"enabled") || Yes(tls,"insecure") || (!isGrpc && transport.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
-                || Str(o,"detour")!="" || Str(o,"encryption") is not ("" or "none"))
-                throw new InvalidDataException();
-            return Make(index,name,Str(o,"server"),Port(o,"server_port"),Str(o,"uuid"),Str(o,"flow"),
-                Yes(real,"enabled")?"reality":"tls",Str(tls,"server_name"),Str(real,"public_key"),Str(real,"short_id"),Str(Child(tls,"utls"),"fingerprint"),
-                isGrpc?Str(transport,"service_name"):null);
-        }
-        var stream=Child(o,"streamSettings");
-        if(Str(o,"protocol")!="vless" || Str(stream,"network") is not ("" or "tcp" or "raw" or "grpc")
-            || Child(o,"proxySettings").ValueKind==JsonValueKind.Object || Str(Child(stream,"sockopt"),"dialerProxy")!=""
-            || Str(Child(Child(stream,"tcpSettings"),"header"),"type") is not ("" or "none"))
-            throw new InvalidDataException();
-        var security=Str(stream,"security");
-        var options=Child(stream,security+"Settings");
-        var settings=Child(o,"settings");
-        bool nested=Child(settings,"vnext").ValueKind==JsonValueKind.Array;
-        var target=nested?Single(Child(settings,"vnext")):settings;
-        var user=nested?Single(Child(target,"users")):target;
-        if(Yes(options,"allowInsecure")||Str(user,"encryption") is not ("" or "none")||Str(options,"mldsa65Verify")!="")
-            throw new InvalidDataException();
-        var key=Str(options,"publicKey");
-        if(key=="" && security=="reality")key=Str(options,"password");
-        bool grpc=Str(stream,"network")=="grpc";
-        var g=Child(stream,"grpcSettings");
-        if(grpc && (Yes(g,"multiMode") || Str(g,"authority")!=""))throw new InvalidDataException();
-        return Make(index,name,Str(target,"address"),Port(target,"port"),Str(user,"id"),Str(user,"flow"),
-            security,Str(options,"serverName"),key,Str(options,"shortId"),Str(options,"fingerprint"),grpc?Str(g,"serviceName"):null);
     }
 }

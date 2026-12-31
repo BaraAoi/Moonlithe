@@ -18,7 +18,7 @@ internal sealed record PingReport(DateTimeOffset Checked,bool ViaHapp,int?[] Ms)
 internal readonly record struct PingResult(int Index,int? Milliseconds);
 
 // One temporary authenticated loopback listener. Each SOCKS user is bound to
-// exactly one typed VLESS outbound, even if several nodes share an IP and port.
+// exactly one typed outbound, even if several nodes share an IP and port.
 internal sealed class PingTest
 {
     internal const string Target="https://www.gstatic.com/generate_204";
@@ -28,7 +28,7 @@ internal sealed class PingTest
     internal PingTest(int port)=>this.port=port;
     static string Tag(int i)=>"probe-"+i;
 
-    internal string Configuration(IReadOnlyList<VlessNode> nodes,bool youtube=false)
+    internal string Configuration(IReadOnlyList<VpnNode> nodes,bool youtube=false,Relay? relay=null)
     {
         if(nodes.Count is <1 or >SubscriptionParser.MaxNodes)throw new InvalidDataException("Проверь список серверов.");
         var rules=new List<object>();
@@ -36,13 +36,14 @@ internal sealed class PingTest
             rules.Add(new {auth_user=new[]{Tag(i)},network="tcp",domain=youtube?new[]{"www.youtube.com","i.ytimg.com"}:new[]{"www.gstatic.com"},port=443,
                 action="route",outbound=Tag(i)});
         rules.Add(new {action="reject"});
+        var (outbounds,endpoints)=VpnNode.Build(nodes,Tag,relay);
         return JsonSerializer.Serialize(new{
             log=new {level="info",timestamp=false},
             dns=new {servers=new[]{new {type="https",tag="plain-doh",server="1.1.1.1",
                 tls=new{enabled=true,server_name="cloudflare-dns.com"}}}},
             inbounds=new[]{new {type="socks",tag="ping-in",listen="127.0.0.1",listen_port=port,
                 users=nodes.Select((_,i)=>new {username=Tag(i),password}).ToArray()}},
-            outbounds=nodes.Select((node,i)=>node.Outbound(Tag(i))).ToArray(),
+            outbounds,endpoints,
             route=new {default_domain_resolver="plain-doh",rules}
         });
     }
@@ -93,7 +94,7 @@ internal sealed class PingTest
 
     internal static int[] Priority(Subscription sub,bool viaHapp)=>
         sub.Ping is {Best:not null} p && p.ViaHapp==viaHapp && p.Checked<=DateTimeOffset.UtcNow
-        ?p.Order().Where(i=>p.Ms[i]>0).Take(3).ToArray():[];
+        ?sub.Ranked(p).Take(3).ToArray():[];
 
     // Keep an explicit server choice intact. A match is only eligible if
     // all tested addresses use this one YouTube rule and nothing unrelated.
@@ -143,7 +144,7 @@ internal sealed class PingTest
             .Where(n=>sub.Nodes.Count(other=>Profile.NodeKey(other)==Profile.NodeKey(n))==1).ToArray();
         if(candidates.Length==0)return null;
         var test=new PingTest(Engines.FreePort());
-        using var core=await Engines.StartCore(test.Configuration(candidates,true));
+        using var core=await Engines.StartCore(candidates,relay=>test.Configuration(candidates,true,relay));
         using var life=CancellationTokenSource.CreateLinkedTokenSource(cancel);
         async Task<bool> Probe(int i)
         {
@@ -170,23 +171,23 @@ internal sealed class PingTest
         sub.EnsureCurrent();
         cancel.ThrowIfCancellationRequested();
         var viaHapp=TunnelGuard.HappActive();
-        var top=automatic?Priority(sub,viaHapp):[];
-        if(top.Length>0 && top.Length<sub.Nodes.Count)
+        // The best servers of the last test first, then the chosen country, then everything.
+        int[] top=automatic?Priority(sub,viaHapp):[],area=automatic && sub.Area!=""?Enumerable.Range(0,sub.Nodes.Count).Where(sub.Allowed).ToArray():[];
+        foreach(var part in new[]{top,area}.Where(x=>x.Length>0 && x.Length<sub.Nodes.Count))
         {
-            var subset=sub with {Nodes=top.Select(i=>sub.Nodes[i]).ToList(),Index=0,Ping=null};
+            var subset=sub with {Nodes=part.Select(i=>sub.Nodes[i]).ToList(),Index=0,Ping=null};
             var report=await Run(subset,null,cancel);
             if(report.ViaHapp!=viaHapp)throw new InvalidDataException("Сеть изменилась во время проверки.");
-            if(report.Best!=null)
+            if(report.Best!=null || part==area)
             {
                 var mapped=new int?[sub.Nodes.Count];
-                for(int i=0;i<top.Length;i++)mapped[top[i]]=report.Ms[i];
+                for(int i=0;i<part.Length;i++)mapped[part[i]]=report.Ms[i];
                 return report with {Ms=mapped};
             }
             fallback?.Invoke();
         }
         var test=new PingTest(Engines.FreePort());
-        var json=test.Configuration(sub.Nodes);
-        using var core=await Engines.StartCore(json);
+        using var core=await Engines.StartCore(sub.Nodes,relay=>test.Configuration(sub.Nodes,relay:relay));
         var values=await Collect(sub.Nodes.Count,async (index,ct)=>{
             using var client=test.Client(index);
             return await Sample(client,ct);

@@ -6,14 +6,14 @@ namespace Moonlithe;
 internal static class Routing
 {
     // One TUN, one ordered decision tree. Proxy mode is also used in isolated loopback integration tests.
-    public static string Build(Profile p,int dpiPort,int proxyOnlyPort=0,Switchboard? board=null,int gentlePort=0)
+    public static string Build(Profile p,int dpiPort,int proxyOnlyPort=0,Switchboard? board=null,int gentlePort=0,Relay? relay=null)
     {
-        p=p.Validated();
+        p=p.Validated();relay?.Validate();
         var vpn = p.Uses(Route.Vpn) ? p.Vpn : null;
-        var vless = p.Uses(Route.Vpn) ? p.Vless : null;
-        bool configured = vpn!=null || vless!=null;
+        var node = p.Uses(Route.Vpn) ? p.Node : null;
+        bool configured = vpn!=null || node!=null;
         bool dpi=p.Uses(Route.Dpi);
-        bool live=board!=null && vless!=null;
+        bool live=board!=null && node!=null;
         bool switchApps=live && dpiPort>0 && gentlePort>0;
         if(dpiPort is <0 or >65535 || gentlePort is <0 or >65535)throw new InvalidDataException("Проверь порты Анти-DPI.");
         if(dpi && dpiPort is <1 or >65535) throw new InvalidDataException("Проверь локальный порт ByeDPI.");
@@ -25,28 +25,21 @@ internal static class Routing
         var endpoints = new List<object>();
         if (vpn!=null)
         {
-            var peer=new Dictionary<string,object> {
-                ["address"]=vpn.Endpoint, ["port"]=vpn.Port, ["public_key"]=vpn.PublicKey,
-                ["persistent_keepalive_interval"]=vpn.KeepAlive,
-                ["allowed_ips"]=vpn.HasV6 ? new[]{"0.0.0.0/0","::/0"} : new[]{"0.0.0.0/0"}
-            };
-            if(vpn.Psk!=null) peer["pre_shared_key"]=vpn.Psk;
-            endpoints.Add(new { type="wireguard",tag="vpn",system=false,address=vpn.Address,
-                private_key=vpn.PrivateKey,mtu=vpn.Mtu,peers=new[]{peer},domain_resolver="plain-doh" });
+            endpoints.Add(vpn.Gateway("vpn"));
         }
-        var allNodes=new Dictionary<string,VlessNode>(p.Pins);
-        if(live)allNodes[Profile.NodeKey(vless!)]=vless!;
-        else if(vless!=null)outputs.Add(vless.Outbound());
+        var allNodes=new Dictionary<string,VpnNode>(p.Pins);
+        if(live)allNodes[Profile.NodeKey(node!)]=node!;
+        else if(node!=null)(node.IsEndpoint?endpoints:outputs).Add(node.Outbound(relay:relay));
         var choices=new List<string>{"direct","vpn"};
         foreach(var pair in allNodes.OrderBy(x=>x.Key))
         {
             string tag="v"+pair.Key;
-            outputs.Add(pair.Value.Outbound(tag));
+            (pair.Value.IsEndpoint?endpoints:outputs).Add(pair.Value.Outbound(tag,relay));
             choices.Add(tag);
         }
         void Selector(string tag,IEnumerable<string> options,string target)
             =>outputs.Add(new {type="selector",tag,outbounds=options.ToArray(),@default=target,interrupt_exist_connections=true});
-        if(live)Selector("vpn",choices.Skip(2),"v"+Profile.NodeKey(vless!));
+        if(live)Selector("vpn",choices.Skip(2),"v"+Profile.NodeKey(node!));
         if(dpi || switchApps)
         {
             outputs.Add(new {type="socks",tag="dpi",server="127.0.0.1",server_port=dpiPort,version="5",network="tcp"});
@@ -80,8 +73,8 @@ internal static class Routing
         }
         if(proxyOnlyPort==0)
         {
-            // Do not feed the sidecar's connections back into itself.
-            route.Add(new {process_path_regex=new[]{@"(?i)(^|[\\/])(ciadpi|sing-box)\.exe$"},action="route",outbound="direct"});
+            // Do not feed the connections of the sidecars back into the tunnel.
+            route.Add(new {process_path_regex=new[]{@"(?i)(^|[\\/])(ciadpi|sing-box|xray)\.exe$"},action="route",outbound="direct"});
             route.Add(new {port=53,action="hijack-dns"});
             route.Add(new {ip_is_private=true,action="route",outbound="direct"});
             route.Add(new {ip_cidr=new[]{"169.254.0.0/16","224.0.0.0/4","255.255.255.255/32","fe80::/10","ff00::/8"},action="route",outbound="direct"});
@@ -155,7 +148,7 @@ internal static class Routing
         {
             var domains=group.Select(x=>x.Domain).ToArray();
             var r=group.Key.Rule;
-            var mode=r.Mode==Route.Dpi && vless!=null && !p.AlternateDpi?Route.Direct:r.Mode;
+            var mode=r.Mode==Route.Dpi && node!=null && !p.AlternateDpi?Route.Direct:r.Mode;
             Emit("domain_suffix",domains,mode,selectors[r],r.GentleDpi);
             DnsChoice(domains,mode,selectors[r]);
         }
@@ -176,6 +169,6 @@ internal static class Routing
             inbounds=new[]{input},outbounds=outputs,endpoints,
             route=new {auto_detect_interface=proxyOnlyPort==0,default_domain_resolver="plain-doh",rules=route,final="direct"}
         });
-        return board!=null && vless!=null?board.Attach(config):config;
+        return board!=null && node!=null?board.Attach(config):config;
     }
 }

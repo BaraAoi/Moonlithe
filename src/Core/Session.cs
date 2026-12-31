@@ -6,7 +6,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Moonlithe;
 
 // Zapret is the checksum of an installed release, null for the build in the package.
-internal sealed record Request(Profile Plan,int Port,int GentlePort=0,string? Zapret=null);
+internal sealed record Request(Profile Plan,int Port,int GentlePort=0,string? Zapret=null,Relay? Relay=null);
 
 // The UI stays at desktop privilege. Only the network worker needs UAC.
 // The pipe carries typed rules, never commands, executable paths, or arbitrary sing-box JSON.
@@ -18,13 +18,15 @@ internal sealed class Session : IDisposable
     StreamReader? reader;
     StreamWriter? writer;
     Process? worker;
-    ManagedChild? proxy,gentle;
+    ManagedChild? proxy,gentle,xray;
+    Relay? relay;
+    string relayPlan="";
     int port,gentlePort;
     public bool Active {get;private set;}
     public string Label {get;private set;}="";
     internal string? CurrentStrategy {get;private set;}
     public int NativePid {get;private set;}
-    public bool Healthy => Active && worker is {HasExited:false} && proxy is not {Exited:true} && gentle is not {Exited:true};
+    public bool Healthy => Active && worker is {HasExited:false} && proxy is not {Exited:true} && gentle is not {Exited:true} && xray is not {Exited:true};
     static StreamWriter Writer(Stream s)=>new(s,new UTF8Encoding(false),4096,true){AutoFlush=true};
     static StreamReader Reader(Stream s)=>new(s,Encoding.UTF8,false,4096,true);
 
@@ -93,7 +95,7 @@ internal sealed class Session : IDisposable
                     else if(r.Zapret!=Zapret.Package?.Sha)throw new InvalidOperationException("Версия zapret изменилась. Выключи и снова включи правила.");
                     var plan=EnginePlan.Create(r.Plan);
                     if(plan.Tunnel)TunnelGuard.EnsureAvailable();
-                    var json=plan.Tunnel?Routing.Build(plan.Tun,r.Port,board:board,gentlePort:r.GentlePort):null;
+                    var json=plan.Tunnel?Routing.Build(plan.Tun,r.Port,board:board,gentlePort:r.GentlePort,relay:r.Relay):null;
                     if(json!=null)await Engines.Check(json);
                     if(plan.Native && Zapret.IsRunning(native?.Process.Id??0))throw new InvalidOperationException(Zapret.Conflict);
                     bool keep=engine!=null && json!=null && activeJson!=null && Switchboard.Compatible(activeJson,json);
@@ -184,7 +186,7 @@ internal sealed class Session : IDisposable
     {
         if (!p.Uses(Route.Vpn) && !p.Uses(Route.Dpi)) {await Stop();return;}
         p.Validated();
-        if(!p.Uses(Route.Vpn)) {p.Vpn=null;p.Vless=null;}
+        if(!p.Uses(Route.Vpn)) {p.Vpn=null;p.Node=null;}
         var plan=EnginePlan.Create(p);
         if(plan.Tunnel)TunnelGuard.EnsureAvailable();
         if(plan.Native && Zapret.IsRunning(NativePid))throw new InvalidOperationException(Zapret.Conflict);
@@ -192,24 +194,32 @@ internal sealed class Session : IDisposable
         bool needGentle=plan.Proxy && (p.AlternateDpi || plan.Tun.Rules.Any(r=>r.Mode==Route.Dpi && r.GentleDpi));
         if(port==0)port=Engines.FreePort();
         while(gentlePort==0 || gentlePort==port)gentlePort=Engines.FreePort();
-        ManagedChild? first=null,second=null;
+        ManagedChild? first=null,second=null,third=null;
+        // The new Xray starts next to the old one, which keeps working until the change is accepted.
+        var nodes=plan.Tunnel?Relay.Needed([..p.Pins.Values,p.Node]):[];
+        var point=relay??Relay.Create();
+        string servers=nodes.Length==0?"":point.Configuration(nodes);
+        bool sameRelay=servers==relayPlan && (nodes.Length==0 || xray is {Exited:false});
+        if(!sameRelay){point=Relay.Create();servers=nodes.Length==0?"":point.Configuration(nodes);}
         bool sent=false;
         try
         {
             if(worker==null)await ConnectWorker();
             if(need && (proxy==null || proxy.Exited))first=await Task.Run(()=>Engines.StartProxy(port,false));
             if(needGentle && (gentle==null || gentle.Exited))second=await Task.Run(()=>Engines.StartProxy(gentlePort,true));
-            var message=JsonSerializer.Serialize(new Request(p,port,gentlePort,Zapret.Package?.Sha));
+            if(!sameRelay)third=await Task.Run(()=>Relay.Start(point,nodes));
+            var message=JsonSerializer.Serialize(new Request(p,port,gentlePort,Zapret.Package?.Sha,nodes.Length==0?null:point));
             if(message.Length>1500000)throw new InvalidDataException("Слишком большой профиль.");
             sent=true;
             await Exchange(message,plan);
             if(!need || first!=null){proxy?.Dispose();proxy=first;first=null;}
             if(!needGentle || second!=null){gentle?.Dispose();gentle=second;second=null;}
+            if(!sameRelay){xray?.Dispose();xray=third;third=null;relay=point;relayPlan=servers;}
             Active=true;
         }
         catch(Exception e)
         {
-            first?.Dispose();second?.Dispose();
+            first?.Dispose();second?.Dispose();third?.Dispose();
             if(!Active || sent && e is not Switchboard.Unchanged)await Stop();
             throw;
         }
@@ -265,6 +275,7 @@ internal sealed class Session : IDisposable
         worker?.Dispose();worker=null;
         proxy?.Dispose();proxy=null;
         gentle?.Dispose();gentle=null;
+        xray?.Dispose();xray=null;relay=null;relayPlan="";
         port=gentlePort=0;
     }
 }

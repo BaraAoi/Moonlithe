@@ -29,7 +29,7 @@ public sealed class Rule
         return copy;
     }
 
-    [JsonIgnore] public string Summary => string.Join("  ·  ", Apps.Concat(Domains).Concat(Addresses).Take(2))
+    [JsonIgnore] public string Summary => string.Join("  ·  ", Domains.Concat(Apps).Concat(Addresses).Take(1))
         + (Apps.Length + Domains.Length + Addresses.Length > 2 ? $"  +{Apps.Length+Domains.Length+Addresses.Length-2}" : "");
 
     public static Rule Create(string name, string targets, Route mode)
@@ -158,9 +158,9 @@ public sealed class Settings
 public sealed class Profile
 {
     public bool OriginalZapret {get;set;}
-    public Dictionary<string,VlessNode> Pins {get;set;}=new();
-    internal static string NodeKey(VlessNode node)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(node.SelectionKey)));
-    internal void ResolvePins(IEnumerable<VlessNode> nodes)
+    public Dictionary<string,VpnNode> Pins {get;set;}=new();
+    internal static string NodeKey(VpnNode node)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(node.SelectionKey)));
+    internal void ResolvePins(IEnumerable<VpnNode> nodes)
     {
         Pins.Clear();
         foreach(var key in Rules.Where(r=>r.Mode==Route.Vpn && r.ServerId!="").Select(r=>r.ServerId).Distinct())
@@ -176,7 +176,7 @@ public sealed class Profile
     public List<Rule> Rules { get; set; } = [];
     public bool AlternateDpi { get; set; }
     public VpnConfig? Vpn { get; set; }
-    public VlessNode? Vless {get;set;}
+    public VpnNode? Node {get;set;}
     public bool Uses(Route mode) => Default==mode || Rules.Any(x => x.Mode==mode);
     public Profile Validated()
     {
@@ -200,9 +200,9 @@ public sealed class Profile
                 if (map.Count>1500) throw new InvalidDataException("Слишком много адресов. Максимум 1500.");
             }
         }
-        if(Vless!=null && Vpn!=null)throw new InvalidDataException("Выбери один источник VPN.");
+        if(Node!=null && Vpn!=null)throw new InvalidDataException("Выбери один источник VPN.");
         Vpn?.Validate();
-        Vless?.Validate();
+        Node?.Validate();
         return this;
     }
 

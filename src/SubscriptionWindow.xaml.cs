@@ -1,9 +1,9 @@
 using Microsoft.Win32;
-using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace Moonlithe;
 
@@ -15,9 +15,13 @@ public partial class SubscriptionWindow : Window
     Subscription? current;
     bool working,expanded,unreadable;
     CancellationTokenSource? pingCancel;
-    bool sortByPing=true;
-    int completed;
-    readonly Dictionary<int,(TextBlock Text,StackPanel Bars)> pingCells=[];
+    // Results of the running test. Unfinished servers have no entry.
+    Dictionary<int,int?>? live;
+    // The country whose servers are on the right. Empty means all of them.
+    string view="";
+    string? emblem;
+    bool blocked;
+    readonly Dictionary<string,PlaceTile> countryTiles=[],serverTiles=[];
 
     internal SubscriptionWindow(SubscriptionStore? storage=null,Subscription? sample=null,bool renderOnly=false)
     {
@@ -32,10 +36,15 @@ public partial class SubscriptionWindow : Window
         try{current=preview?sample:store.Load();}
         catch{unreadable=true;}
         Closed+=(_,_)=>lifetime.Cancel();
+        Map.Chosen+=code=>{PickCountry(code);CountryList.Item(code)?.BringIntoView();};
+        Map.Opening+=()=>OpenMap(true);
+        BigBolt.Child=PlaceTile.Bolt(54);
+        view=Home();
         Draw();
+        Loaded+=async (_,_)=>{if(current is {Ping:null} s && !unreadable)await Work("Измеряю пинг…",ct=>Measure(s,ct),true);};
         if(unreadable)Message("Не удалось открыть подписку в этой учётной записи Windows. Можно заменить или удалить её.",true);
         else Message(current==null?"Добавление не изменит маршруты и не отключит работающий VPN.":
-            "Пинг измеряется через VLESS. Для изменения работающего подключения нажми «Применить» в основном окне.");
+            "Выбери страну: Moonlithe возьмёт самый быстрый её сервер. Работающее подключение изменится после «Применить» в основном окне.");
     }
 
     Brush Color(string key)=>(Brush)FindResource(key);
@@ -46,31 +55,38 @@ public partial class SubscriptionWindow : Window
         Result.Text=text;
         Result.Foreground=Color(warning?"Warn":"Muted");
         if(current!=null)return;
-        IntroTitle.Text=warning?"Подписка не добавлена":"Здесь появятся серверы";
+        IntroTitle.Text=warning?"Подписка не добавлена":"Подойдёт почти любая ссылка";
         IntroSymbol.Kind=warning?"circle-alert":"globe";
         IntroSymbol.Foreground=Color(warning?"Warn":"Lilac");
-        IntroText.Text=warning?text:"После импорта выбери страну или включи автовыбор по задержке.\nПроверка подписки не запускает VPN.";
+        IntroText.Text=warning?text:"VLESS, VMess, Trojan, Shadowsocks, Hysteria, TUIC, AnyTLS, WireGuard, SOCKS5 и HTTP. Списки Base64, Clash, sing-box и Xray, ключи Amnezia, а также ссылки «Открыть в приложении».";
         if(warning)
         {
             Result.Text=HasPending?"Сохранённая ссылка осталась на этом ПК. Можно повторить запрос или добавить другую.":"Текущее подключение не изменилось.";
             Result.Foreground=Color("Muted");
         }
     }
+    // The highlighted country: the chosen one, or the one where the chosen server is.
+    string Home()=>current is not {} s?"":s.Automatic?s.Area:Countries.Of(s.Selected).Code;
+    int? Ms(int i)=>live!=null?live.GetValueOrDefault(i):current?.Ping?.Ms[i];
+    bool Waiting(int i)=>live!=null?!live.ContainsKey(i):current?.Ping==null;
+    // The server that is or will be used, as far as it is known.
+    int? Chosen(Subscription s)=>!s.Automatic?s.Index:Best(Enumerable.Range(0,s.Nodes.Count).Where(s.Allowed));
+    int? Best(IEnumerable<int> nodes)=>nodes.Where(i=>Ms(i)>0).OrderBy(i=>current!.Nodes[i].Weak).ThenBy(i=>Ms(i)).Select(i=>(int?)i).FirstOrDefault();
+
     void Draw()
     {
         var s=current;
         bool pending=HasPending;
-        Guard.Text=!preview && TunnelGuard.HappActive()?"Happ подключён  ·  без переключения":"Без изменения маршрутов";
-        TitleText.Text=s?.Title??"Добавить подписку";
-        Usage.Text=s?.Usage??"VLESS по TCP с REALITY или TLS, а также gRPC с TLS. Принимаются ссылки, списки Base64 и файлы JSON.";
-        Usage.Foreground=Color(s?.Expired==true?"Warn":"Muted");
-        Metadata.Visibility=Controls.Visibility=Toolbar.Visibility=Test.Visibility=ShowIf(s!=null);
-        PingHeader.Visibility=ShowIf(s!=null);
-        Remove.Visibility=ShowIf(s!=null||unreadable);
+        Guard.Text=!preview && TunnelGuard.HappActive()?"Happ подключён, его соединение не изменится":"";
+        Controls.Visibility=Toolbar.Visibility=Test.Visibility=Lists.Visibility=Quota.Visibility=MapButton.Visibility=ShowIf(s!=null);
+        Map.IsHitTestVisible=s!=null;
+        if(s==null)OpenMap(false);
+        // An unreadable subscription can only be removed or replaced.
+        if(unreadable)Toolbar.Visibility=Visibility.Visible;
+        FilterBox.Visibility=PingButton.Visibility=ShowIf(s!=null);
         Intro.Visibility=ShowIf(s==null);
-        ListScroll.Visibility=ShowIf(s!=null);
         ImportPanel.Visibility=ShowIf(s==null||expanded||pending);
-        Replace.Visibility=ShowIf(!pending);
+        Replace.Visibility=ShowIf(!pending && s!=null);
         Replace.Content=expanded?"Свернуть":"Заменить";
         PendingRow.Visibility=ShowIf(pending);
         if(pending)
@@ -78,112 +94,201 @@ public partial class SubscriptionWindow : Window
             try{PendingInfo.Text=SubscriptionParser.Link(store.PendingUrl()).IdnHost+"   ·   Ссылка скрыта";}
             catch{PendingInfo.Text="Ссылка недоступна в этой учётной записи Windows";}
         }
-        Selection.Text=pending && s==null?"Ссылка сохранена":s==null?"Профиль не добавлен":"VPN   ·   "+(s.Active?s.Choice:"подписка выключена");
-        if(s==null){Rows.Children.Clear();return;}
+        Update.Visibility=AutoUpdate.Visibility=ShowIf(s?.Source!=null);
+        Traffic.Visibility=ShowIf(s?.Total>0);
+        if(s==null)
+        {
+            TitleText.Text="";TitleInfo.Text="";Nothing.Visibility=Visibility.Collapsed;
+            DrawHero(IsLoaded);
+            return;
+        }
         string state=s.DeviceLimit?"Лимит устройств включён":s.Source!=null?"Лимит устройств неизвестен":"Из файла или ключа";
-        int grpc=s.Nodes.Count(n=>n.GrpcService!=null);
-        Metadata.Text=$"TCP {s.Nodes.Count-grpc}  ·  gRPC {grpc}  ·  {s.Updated.ToLocalTime():dd.MM HH:mm}  ·  {state}"+
-            (s.SendDeviceId?"   ·   HWID передаётся":s.Source!=null?"   ·   Без HWID":"");
+        TitleText.Text=s.Title;
+        TitleInfo.Text=Ui.Count(s.Nodes.Count,"сервер","сервера","серверов")+$", обновлено {s.Updated.ToLocalTime():dd.MM в HH:mm}";
+        Head.ToolTip=state+(s.SendDeviceId?"\nHWID передаётся":s.Source!=null?"\nБез HWID":"");
+        Usage.Text=s.Traffic!=""?s.Traffic:s.Term!=""?s.Term:s.Usage;
+        Term.Text=s.Traffic!=""?s.Term:"";
+        Usage.Foreground=Color(s.Expired && s.Traffic==""?"Warn":"Muted");Term.Foreground=Color(s.Expired?"Warn":"Muted");
+        if(s.Total is >0 and var total)
+        {
+            double part=Math.Clamp((double)((s.Download??0)+(s.Upload??0))/total,0,1);
+            TrafficFill.Width=Math.Max(part>0?4:0,Quota.Width*part);
+            TrafficFill.Background=Color(part>.95?"Danger":part>.8?"Warn":"Mark");
+        }
         Use.IsChecked=s.Active;
         AutoUpdate.IsChecked=s.Refresh;
-        AutoUpdate.Visibility=Update.Visibility=ShowIf(s.Source!=null);
         AutoUpdate.ToolTip=$"Каждые {s.Interval} ч, пока запущено основное окно Moonlithe.";
-        Automatic.Foreground=Color(s.Automatic?"Mint":"Ink");
-        Automatic.Background=Color(s.Automatic?"MintTint":"Raised");
-        Automatic.Content=s.Automatic?"✓  Автовыбор":"Автовыбор";
-        Automatic.ToolTip=s.Automatic?"Вернуться к ручному выбору сервера":"Использовать сервер с наименьшим пингом среди ответивших";
-        DrawPingHeader(s);
-        DrawRows();
+        DrawLists();
     }
 
-    void DrawPingHeader(Subscription s)
+    // Called for every new result of the test, so it changes the tiles in place.
+    void DrawLists()
     {
-        var ping=s.Ping;
-        bool running=pingCancel!=null;
-        StopPing.Visibility=ShowIf(running);
-        PingSort.Visibility=ShowIf(!running && ping!=null);
-        PingSort.Content=sortByPing?"Пинг  ↑":"По списку";
-        PingScale.ScaleX=running?(double)completed/s.Nodes.Count:0;
-        PingSummary.Foreground=Color(running?"Lilac":ping?.Best!=null?"Mint":ping!=null?"Warn":"Muted");
-        if(running)
-        {
-            PingSummary.Text="Измеряю пинг через VLESS…";
-            PingCount.Text=$"Проверено {completed} из {s.Nodes.Count}";
-        }
-        else if(ping==null)
-        {
-            PingSummary.Text="Нажми «Тест пинга», чтобы сравнить серверы";
-            PingCount.Text=$"Серверов — {s.Nodes.Count}";
-        }
-        else
-        {
-            PingSummary.Text=ping.Best is int best?$"Лучший пинг   ·   {ping.Ms[best]} мс   ·   {s.Nodes[best].Caption}":"Нет ответов HTTPS";
-            var when=ping.Checked.ToLocalTime();
-            var stamp=when.Date==DateTime.Today?when.ToString("HH:mm"):when.ToString("dd.MM HH:mm");
-            PingCount.Text=$"Ответили {ping.Successes}/{s.Nodes.Count}  ·  {stamp}"+(ping.ViaHapp?"  ·  Happ":"");
-        }
-        PingSummary.ToolTip=PingSummary.Text;
-    }
-
-    void ShowLatency(int index,int? ms,bool pending=false)
-    {
-        if(!pingCells.TryGetValue(index,out var cell))return;
-        int bars=ms switch {null=>0,<=80=>4,<=160=>3,<=300=>2,_=>1};
-        var color=ms==null?Color("Muted"):bars>=3?Color("Mint"):bars==2?Color("Warn"):Color("Danger");
-        cell.Text.Text=pending?pingCancel!=null?"…":"—":ms!=null?$"{ms} мс":"Нет ответа";
-        cell.Text.Foreground=color;
-        cell.Text.ToolTip=pending?"Ожидает проверки":ms!=null?"Медиана трёх запросов HTTPS через этот сервер":"Не получены три ответа HTTPS";
-        for(int i=0;i<4;i++)((Border)cell.Bars.Children[i]).Background=i<bars?color:Ui.Color("#4E4D51");
-    }
-
-    void DrawRows()
-    {
-        Rows.Children.Clear();
-        pingCells.Clear();
         if(current is not {} s)return;
-        var q=Filter.Text.Trim();
+        string q=Filter.Text.Trim();
         Hint.Visibility=ShowIf(q=="");
-        var ping=s.Ping;
-        var order=sortByPing && ping!=null?ping.Order():Enumerable.Range(0,s.Nodes.Count);
-        int? best=ping?.Best;
-        foreach(int i in order)
+        bool Found(int i)
         {
-            int index=i;
-            var node=s.Nodes[i];
-            var (badge,label)=ServerBadge.Create(node.Name,i);
-            if(!(node.Name+" "+node.Transport+" "+node.Security).Contains(q,StringComparison.OrdinalIgnoreCase))continue;
-            bool selected=s.Automatic?best==i:s.Index==i;
-            var line=new DockPanel{Height=46};
-            var button=new Button{Content=selected?s.Automatic?"✓  Авто":"✓  Выбран":"Выбрать",MinWidth=100,VerticalAlignment=VerticalAlignment.Center,
-                Padding=new Thickness(10,0,10,0),Foreground=Color(selected?"Mint":"Ink"),Background=Color(selected?"MintTint":"Raised"),MinHeight=32};
-            button.ToolTip="Выбрать вручную";
-            button.Click+=(_,_)=>Change(s with {Index=index,Automatic=false},"Выбран сервер «"+label+"».");
-            DockPanel.SetDock(button,Dock.Right);line.Children.Add(button);
-            var delay=new StackPanel{Width=120,Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-            var bars=new StackPanel{Orientation=Orientation.Horizontal,Height=15,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,6,0)};
-            for(int j=0;j<4;j++)bars.Children.Add(new Border{Width=3,Height=5+3*j,CornerRadius=new CornerRadius(1),
-                VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(0,0,2,0)});
-            var time=new TextBlock{FontSize=13,FontWeight=FontWeights.SemiBold};
-            delay.Children.Add(bars);delay.Children.Add(time);
-            pingCells.Add(index,(time,bars));
-            ShowLatency(i,ping?.Ms[i],ping==null||pingCancel!=null);
-            DockPanel.SetDock(delay,Dock.Right);line.Children.Add(delay);
-            var protocol=new TextBlock{Text=node.Transport+"  ·  "+node.Security,Foreground=Color("Muted"),FontSize=12,Width=114};
-            DockPanel.SetDock(protocol,Dock.Right);line.Children.Add(protocol);
-            badge.Margin=new Thickness(6,0,14,0);
-            line.Children.Add(badge);
-            line.Children.Add(new TextBlock{Text=label,ToolTip=label,Foreground=Color(i==best?"Mint":"Ink"),
-                FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,0,8,0)});
-            Rows.Children.Add(new Border{Child=line,BorderBrush=Color("Rim"),BorderThickness=new Thickness(0,Rows.Children.Count==0?0:1,0,0)});
+            var n=s.Nodes[i];
+            return (n.Name+" "+Countries.Of(n).Name+" "+n.Protocol+" "+n.Transport+" "+n.Security).Contains(q,StringComparison.OrdinalIgnoreCase);
         }
-        if(Rows.Children.Count==0)Rows.Children.Add(new TextBlock{Text="Серверы не найдены",Margin=new Thickness(12,18,0,0),Foreground=Color("Muted")});
+        var all=Enumerable.Range(0,s.Nodes.Count).ToArray();
+        var groups=all.GroupBy(i=>Countries.Of(s.Nodes[i])).Select(g=>(Country:g.Key,Nodes:g.ToArray(),Best:Best(g))).ToList();
+        // While the test runs the tiles stay where they are.
+        var place=CountryList.Keys.Select((key,i)=>(key,i)).ToDictionary(x=>x.key,x=>x.i);
+        var sorted=live!=null && groups.All(g=>place.ContainsKey(g.Country.Code))?groups.OrderBy(g=>place[g.Country.Code]):
+            groups.OrderBy(g=>g.Country==Countries.Unknown).ThenBy(g=>g.Best is int i?Ms(i):int.MaxValue).ThenBy(g=>g.Nodes[0]);
+
+        PlaceTile Get(Dictionary<string,PlaceTile> tiles,string key,Func<PlaceTile> make)=>tiles.TryGetValue(key,out var tile)?tile:tiles[key]=make();
+        var countries=new List<(string,FrameworkElement)>();
+        if(q=="")
+        {
+            var auto=Get(countryTiles,"",()=>{var t=new PlaceTile(PlaceTile.Bolt(34),false);t.Click+=(_,_)=>PickCountry("");return t;});
+            int? best=Best(all);
+            auto.Show("Автовыбор",best is int i?"Самый быстрый сервер  ·  "+Countries.Of(s.Nodes[i]).Name:"Самый быстрый сервер из всех стран",best is int b?Ms(b):null,all.Any(Waiting));
+            countries.Add(("",auto));
+        }
+        foreach(var (country,nodes,best) in sorted)
+        {
+            if(q!="" && !nodes.Any(Found))continue;
+            var tile=Get(countryTiles,country.Code,()=>{var t=new PlaceTile(new Flag{Code=country.Code,Width=34,Height=34},false);t.Click+=(_,_)=>PickCountry(country.Code);return t;});
+            tile.Show(country.Name,Ui.Count(nodes.Length,"сервер","сервера","серверов"),best is int i?Ms(i):null,best==null && nodes.Any(Waiting));
+            countries.Add((country.Code,tile));
+        }
+        CountryList.Show(countries,Home());
+
+        var order=ServerList.Keys.Select((key,i)=>(key,i)).ToDictionary(x=>x.key,x=>x.i);
+        bool search=q!="";
+        var shown=all.Where(i=>search?Found(i):view=="" || Countries.Of(s.Nodes[i]).Code==view);
+        shown=live!=null && shown.All(i=>order.ContainsKey(i.ToString()))?shown.OrderBy(i=>order[i.ToString()]):shown.OrderBy(i=>Ms(i) is >0 and int ms?ms:int.MaxValue);
+        var servers=new List<(string,FrameworkElement)>();
+        if(!search)
+        {
+            var fastest=Get(serverTiles,"",()=>{var t=new PlaceTile(PlaceTile.Bolt(26),true);t.Click+=(_,_)=>PickCountry(view);return t;});
+            int? best=Best(shown);
+            fastest.Show("Самый быстрый",best is int i?s.Nodes[i].Caption:"Определит пинг",best is int b?Ms(b):null,shown.Any(Waiting));
+            servers.Add(("",fastest));
+        }
+        foreach(int i in shown)
+        {
+            int index=i;var node=s.Nodes[i];
+            var tile=Get(serverTiles,i.ToString(),()=>{var t=new PlaceTile(null,true);t.Click+=(_,_)=>PickServer(index);return t;});
+            tile.Show(node.Caption,node.Protocol+"  ·  "+node.Transport+(node.Security=="VLESS Encryption"?"  ·  Encryption":"  ·  "+node.Security),Ms(i),Waiting(i),node.Warning);
+            servers.Add((i.ToString(),tile));
+        }
+        ServerList.Show(servers,s.Automatic?view==s.Area?"":null:s.Index.ToString());
+        int count=servers.Count-(search?0:1);
+        ListTitle.Text=search?"Найденные серверы":view==""?"Все серверы":Countries.Get(view).Name;
+        ListCount.Text=Ui.Count(count,"сервер","сервера","серверов");
+        Lists.Visibility=ShowIf(count>0);Nothing.Visibility=ShowIf(count==0);
+        Map.Progress=live!=null?Math.Max(.01,(double)live.Count/s.Nodes.Count):0;
+        PingButton.Content=live!=null?$"Стоп   {live.Count} из {s.Nodes.Count}":"Проверить пинг";
+        Ui.Icon(PingButton,live!=null?"x":"activity");
+        DrawHero(IsLoaded);
+    }
+
+    void DrawHero(bool animate)
+    {
+        var s=current;
+        int? chosen=s==null?null:Chosen(s);
+        bool world=s==null || s.Automatic && s.Area=="";
+        var country=chosen is int i?Countries.Of(s!.Nodes[i]):s!=null && s.Area!=""?Countries.Get(s.Area):Countries.Unknown;
+        string sign=s==null?"new":s.Automatic && s.Area=="" && chosen==null?"auto":country.Code;
+        PlaceText.Text=s==null?"Добавить подписку":sign=="auto"?"Автовыбор":country.Name;
+        FitName();
+        Selection.Text=s==null?"Вставь ссылку ниже. Работающий VPN не отключится.":!s.Active?"Подписка выключена":
+            chosen is int c?(s.Automatic?"Самый быстрый: ":"Выбран вручную: ")+s.Nodes[c].Caption:live!=null?"Ищу самый быстрый сервер…":"Самый быстрый сервер определит пинг";
+        int? ms=chosen is int m?Ms(m):null;
+        Speed.Visibility=ShowIf(s!=null);Selection.MaxWidth=s!=null?300:400;
+        BigSignal.Show(ms,ms==null);
+        BigTime.Text=ms!=null?ms+" мс":live!=null?"Измеряю…":s?.Ping!=null?"Нет ответа":"Пинг не измерен";
+        BigTime.Foreground=Color(Signal.Tone(ms));
+
+        if(emblem!=sign)
+        {
+            bool first=emblem==null;emblem=sign;
+            bool bolt=sign is "auto";
+            BigBolt.Visibility=ShowIf(bolt);BigFlag.Visibility=ShowIf(!bolt);BigFlag.Code=sign;
+            if(!first && animate && Motion.On)
+            {
+                foreach(var axis in new[]{ScaleTransform.ScaleXProperty,ScaleTransform.ScaleYProperty})
+                    EmblemScale.BeginAnimation(axis,new DoubleAnimation(.78,1,TimeSpan.FromMilliseconds(420)){EasingFunction=Motion.Spring});
+                Now.BeginAnimation(OpacityProperty,new DoubleAnimation(.5,1,TimeSpan.FromMilliseconds(220)));
+            }
+        }
+        Map.Show(s==null?[]:Places(s,Ms,Waiting),country==Countries.Unknown?"":country.Code,!world,animate);
+    }
+    // Countries with servers, for the globe.
+    internal static Dictionary<string,Place> Places(Subscription s,Func<int,int?> ms,Func<int,bool> waiting)=>
+        Enumerable.Range(0,s.Nodes.Count).GroupBy(i=>Countries.Of(s.Nodes[i])).Where(g=>g.Key!=Countries.Unknown)
+            .ToDictionary(g=>g.Key.Code,g=>{
+                int? best=g.Select(ms).Where(x=>x>0).Min();
+                return new Place(g.Key.Name,Ui.Count(g.Count(),"сервер","сервера","серверов")+(best!=null?$", {best} мс":""),best,best==null && g.Any(waiting));
+            });
+    // On a small screen the lists need the room more than the globe.
+    void FitHero(object sender,SizeChangedEventArgs e)
+    {
+        bool small=e.NewSize.Height<690;
+        Stage.Height=small?178:242;Now.Margin=new(0,small?32:48,0,0);Quota.Margin=new(0,0,0,small?14:20);
+        Map.Fold=54+Stage.Height+8;FitName();
+    }
+    // A long name gets smaller letters instead of dots at the end.
+    void FitName()
+    {
+        double size=Stage.Height<200?36:46;
+        PlaceText.FontSize=PlaceText.Text.Length>16?size*.66:PlaceText.Text.Length>13?size*.8:size;
+    }
+
+    void OpenMap(bool open)
+    {
+        if(Map.IsOpen==open)return;
+        bool animate=IsLoaded && Motion.On;
+        Map.Expand(open,animate);
+        // The lists step aside, the name of the country stays where it was.
+        void Turn(FrameworkElement part,bool on)
+        {
+            part.IsHitTestVisible=on;
+            if(on)part.Visibility=Visibility.Visible;
+            if(!animate){part.BeginAnimation(OpacityProperty,null);part.Opacity=on?1:0;if(!on)part.Visibility=Visibility.Hidden;return;}
+            var fade=new DoubleAnimation(on?1:0,TimeSpan.FromMilliseconds(on?300:180)){BeginTime=TimeSpan.FromMilliseconds(on?260:0)};
+            fade.Completed+=(_,_)=>{if(!on && Map.IsOpen==open)part.Visibility=Visibility.Hidden;};
+            part.BeginAnimation(OpacityProperty,fade);
+        }
+        foreach(var part in new FrameworkElement[]{Below,Quota,Controls,MapButton})if(current!=null || !open)Turn(part,!open);
+        Turn(MapBar,open);
+        Motion.To(BelowShift,TranslateTransform.YProperty,open?26:0,open?220:460,Motion.Out,animate);
+        if(open)MapDone.Focus();else MapButton.Focus();
+    }
+    void MapClick(object sender,RoutedEventArgs e)=>OpenMap(!Map.IsOpen);
+    void MapAutoClick(object sender,RoutedEventArgs e)=>PickCountry("");
+    void Nearer(object sender,RoutedEventArgs e)=>Map.Zoom(1.5,true);
+    void Farther(object sender,RoutedEventArgs e)=>Map.Zoom(1/1.5,true);
+
+    void PickCountry(string code)
+    {
+        if(current is not {} s||blocked)return;
+        var next=s with {Automatic=true,Area=code};
+        if(live==null && next.Ping is {} ping)next=next.WithPing(ping);
+        view=code;
+        Change(next,(code==""?"Автовыбор среди всех стран.":"Страна  ·  "+Countries.Get(code).Name+".")+" Для работающих правил нажми «Применить» в основном окне.");
+        ServerScroll.ScrollToTop();
+    }
+    void PickServer(int index)
+    {
+        if(current is not {} s||blocked||index>=s.Nodes.Count)return;
+        var next=s with {Index=index,Automatic=false};
+        string to=Countries.Of(s.Nodes[index]).Code;
+        if(Filter.Text.Trim()=="")view=to;
+        Change(next,"Выбран сервер «"+s.Nodes[index].Caption+"». Для работающих правил нажми «Применить» в основном окне.");
     }
 
     void Save(Subscription next,string message)
     {
         if(!preview)store.Save(next);
+        if(current==null || !ReferenceEquals(current.Nodes,next.Nodes)){countryTiles.Clear();serverTiles.Clear();}
         current=next;
         unreadable=false;
+        if(view!="" && !next.Nodes.Any(n=>Countries.Of(n).Code==view))view=Home();
         Draw();
         Message(message);
     }
@@ -196,11 +301,19 @@ public partial class SubscriptionWindow : Window
     bool Confirm(string question)=>MessageBox.Show(this,question,"Moonlithe",MessageBoxButton.YesNo,
         MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
 
-    async Task Work(string progress,Func<CancellationToken,Task> run)
+    // open: the lists still react, only one operation at a time may run.
+    async Task Work(string progress,Func<CancellationToken,Task> run,bool open=false)
     {
         if(working||preview)return;
         working=true;
-        Summary.IsEnabled=Toolbar.IsEnabled=ListScroll.IsEnabled=ImportPanel.IsEnabled=Test.IsEnabled=Remove.IsEnabled=PingSort.IsEnabled=false;
+        void Lock(bool free)
+        {
+            blocked=!free && !open;
+            Controls.IsEnabled=Lists.IsEnabled=free||open;
+            Update.IsEnabled=Replace.IsEnabled=Remove.IsEnabled=ImportPanel.IsEnabled=Test.IsEnabled=free;
+            PingButton.IsEnabled=free||open;
+        }
+        Lock(false);
         Message(progress);
         var ct=lifetime.Token;
         try{await run(ct);}
@@ -210,9 +323,14 @@ public partial class SubscriptionWindow : Window
         finally
         {
             working=false;
-            Summary.IsEnabled=Toolbar.IsEnabled=ListScroll.IsEnabled=ImportPanel.IsEnabled=Test.IsEnabled=Remove.IsEnabled=PingSort.IsEnabled=true;
+            Lock(true);
             if(!ct.IsCancellationRequested)Draw();
         }
+    }
+    // A new list is measured at once: the tiles fill in while the user is already choosing.
+    async Task MeasureNew(Subscription? before)
+    {
+        if(!lifetime.IsCancellationRequested && current is {Ping:null} s && !ReferenceEquals(s,before))await Work("Измеряю пинг…",ct=>Measure(s,ct),true);
     }
 
     async Task Add(string raw,CancellationToken cancel,bool fromPending=false)
@@ -229,16 +347,24 @@ public partial class SubscriptionWindow : Window
             {Message("Импорт отменён. HWID не передавался.");return;}
             if(!fromPending && HasPending && !Confirm("После успешного импорта убрать ранее сохранённую ссылку?"))
             {Message("Импорт отменён. Сохранённая ссылка не менялась.");return;}
-            next=await SubscriptionClient.Fetch(text,send,cancel);
+            if(SubscriptionParser.IsOpen(text) && !Confirm("Ссылка без шифрования (http://). Любой на пути к "+uri.IdnHost+" может увидеть её и подменить серверы. Всё равно загрузить?"))
+            {Message("Импорт отменён.");return;}
+            try{next=await SubscriptionClient.Fetch(text,send,cancel);}
+            catch(InvalidDataException e) when(!send && e.Message==SubscriptionParser.Device)
+            {
+                if(!Confirm("Провайдер "+uri.IdnHost+" выдаёт серверы только с идентификатором устройства. Передать новый идентификатор Moonlithe сейчас и при обновлениях? Он может занять место в тарифе. Данные Happ не используются."))throw;
+                next=await SubscriptionClient.Fetch(text,true,cancel);
+            }
         }
         else next=await Task.Run(()=>SubscriptionParser.Parse(text),cancel);
         cancel.ThrowIfCancellationRequested();
-        await SubscriptionClient.CheckEngine(next);
+        next=await SubscriptionClient.CheckEngine(next);
         cancel.ThrowIfCancellationRequested();
         expanded=false;
         Filter.Clear();
-        Save(next with {Active=true},$"Добавлено серверов — {next.Nodes.Count}."+
-            (next.Skipped>0?$" Пропущено записей — {next.Skipped}.":"")+" Подключение можно проверить отдельно.");
+        view="";
+        Save(next with {Active=true,Automatic=true},$"Добавлено серверов — {next.Nodes.Count}."+
+            (next.Skipped>0?$" Пропущено записей — {next.Skipped}.":"")+" Выбери страну или оставь автовыбор.");
         if(fromPending || next.Source!=null)File.Delete(store.Pending);
         SendId.IsChecked=false;
         Input.Clear();
@@ -250,18 +376,21 @@ public partial class SubscriptionWindow : Window
         if(entry.Length!=0){ImportClick(sender,e);return;}
         await Work("Запрашиваю список по сохранённой ссылке…",ct=>Add(store.PendingUrl(),ct,true));
         PendingCheck.Content="Повторить для сохранённой";
+        await MeasureNew(null);
     }
 
     async void ImportClick(object sender,RoutedEventArgs e)
     {
-        string raw=Input.Password;
+        string raw=Input.Password;var before=current;
         await Work("Проверяю подписку…",ct=>Add(raw,ct));
+        await MeasureNew(before);
     }
 
     async void FromFile(object sender,RoutedEventArgs e)
     {
-        var dlg=new OpenFileDialog{Title="Добавить подписку",Filter="Подписка VLESS|*.txt;*.json;*.conf|Все файлы|*.*"};
+        var dlg=new OpenFileDialog{Title="Добавить подписку",Filter="Подписка|*.txt;*.json;*.yaml;*.yml;*.conf|Все файлы|*.*"};
         if(dlg.ShowDialog(this)!=true)return;
+        var before=current;
         await Work("Проверяю файл…",async ct=>{
             if(new FileInfo(dlg.FileName).Length>SubscriptionParser.MaxBytes)
                 throw new InvalidDataException("Предел размера файла — 2 МБ.");
@@ -270,6 +399,7 @@ public partial class SubscriptionWindow : Window
             {Message("Импорт отменён.");return;}
             await Add(text,ct);
         });
+        await MeasureNew(before);
     }
 
     async void RefreshClick(object sender,RoutedEventArgs e)
@@ -282,44 +412,30 @@ public partial class SubscriptionWindow : Window
         });
     }
 
-    void SortClick(object sender,RoutedEventArgs e)
-    {
-        if(current is not {} s||working)return;
-        sortByPing=!sortByPing;
-        DrawPingHeader(s);
-        DrawRows();
-        ListScroll.ScrollToTop();
-    }
-    void CancelPing(object sender,RoutedEventArgs e)=>pingCancel?.Cancel();
-
     async Task<Subscription?> Measure(Subscription s,CancellationToken cancel,bool automatic=false)
     {
         using var source=CancellationTokenSource.CreateLinkedTokenSource(cancel);
         pingCancel=source;
-        completed=0;
-        DrawPingHeader(s);
-        DrawRows();
-        if(automatic && PingTest.Priority(s,TunnelGuard.HappActive()).Length>0)PingCount.Text="Проверяю лучшие серверы…";
-        Message(automatic && PingTest.Priority(s,TunnelGuard.HappActive()).Length>0?"Проверяю приоритетные серверы…":"Проверяю все серверы подписки. Результат — медиана трёх HTTPS-запросов через каждый сервер.");
+        live=[];
+        DrawLists();
+        Message(automatic?"Проверяю лучшие серверы…":"Проверяю каждый сервер подписки. Страну можно выбрать, не дожидаясь конца.");
         try
         {
             var progress=new Progress<PingResult>(result=>{
-                if(pingCancel!=source||source.IsCancellationRequested)return;
-                completed++;
-                ShowLatency(result.Index,result.Milliseconds);
-                DrawPingHeader(s);
+                if(pingCancel!=source||source.IsCancellationRequested||live==null)return;
+                live[result.Index]=result.Milliseconds;
+                DrawLists();
             });
             var report=await PingTest.Run(s,progress,source.Token,automatic,()=>Message("Проверяю весь список…"));
             source.Token.ThrowIfCancellationRequested();
-            pingCancel=null;
-            var next=s.WithPing(report);
-            string message=report.Best==null?PingTest.NoAnswer:
-                s.Automatic?"Автовыбор   ·   "+next.Selected.Caption+"   ·   "+report.Ms[next.Index]+" мс. Действующие правила можно обновить кнопкой «Применить».":
-                "Выбор вручную сохранён. Нажми «Автовыбор», чтобы использовать самый быстрый доступный сервер.";
-            sortByPing=true;
+            pingCancel=null;live=null;
+            // The user may have chosen another country meanwhile. The list itself is the same.
+            var next=(current!=null && ReferenceEquals(current.Nodes,s.Nodes)?current:s).WithPing(report);
+            string message=report.Best==null?PingTest.NoAnswer:$"Ответили {report.Successes} из {s.Nodes.Count}."+
+                (next.Automatic && next.Best==null?" Серверы выбранной страны не отвечают, выбери другую.":
+                next.Automatic?" Сейчас самый быстрый  ·  "+next.Selected.Caption+".":" Выбор вручную сохранён.")+(report.ViaHapp?" Тест шёл через Happ.":"");
             Save(next,message);
-            if(report.Best==null)Message(message,true);
-            ListScroll.ScrollToTop();
+            if(report.Best==null || next.Automatic && next.Best==null)Message(message,true);
             return next;
         }
         catch(OperationCanceledException) when(!cancel.IsCancellationRequested)
@@ -327,19 +443,20 @@ public partial class SubscriptionWindow : Window
             Message("Тест отменён. Предыдущий выбор и результаты сохранены.");
             return null;
         }
-        finally{pingCancel=null;}
+        finally{pingCancel=null;live=null;}
     }
 
     async void MeasureClick(object sender,RoutedEventArgs e)
     {
+        if(pingCancel!=null){pingCancel.Cancel();return;}
         if(current is not {} s)return;
-        await Work("Измеряю пинг…",ct=>Measure(s,ct));
+        await Work("Измеряю пинг…",ct=>Measure(s,ct),true);
     }
 
     async void TestClick(object sender,RoutedEventArgs e)
     {
         if(current is not {} s)return;
-        await Work("Проверяю HTTPS через VLESS без изменения системных маршрутов…",async ct=>{
+        await Work("Проверяю HTTPS через сервер без изменения системных маршрутов…",async ct=>{
             if(s.NeedsPing(TunnelGuard.HappActive()))
             {
                 if(await Measure(s,ct,true) is not {} next)return;
@@ -347,7 +464,7 @@ public partial class SubscriptionWindow : Window
             }
             var node=s.Choose();
             Message("Проверяю HTTPS   ·   "+node.Caption);
-            var result=await VlessCheck.Run(node,ct);
+            var result=await NodeCheck.Run(node,ct);
             ct.ThrowIfCancellationRequested();
             var context=TunnelGuard.HappActive()?" Тест проходил через действующий Happ.":"";
             Message(node.Caption+"   ·   "+result.Detail+context,!result.Success);
@@ -355,26 +472,6 @@ public partial class SubscriptionWindow : Window
         });
     }
 
-    async void BestClick(object sender,RoutedEventArgs e)
-    {
-        if(current is not {} s||working)return;
-        if(s.Automatic)
-        {
-            Change(s with {Automatic=false},"Ручной выбор   ·   "+s.Selected.Caption);
-            return;
-        }
-        Filter.Clear();
-        sortByPing=true;
-        var auto=s with {Automatic=true};
-        if(!preview && auto.NeedsPing(TunnelGuard.HappActive()))
-            await Work("Выбираю сервер по пингу…",ct=>Measure(auto,ct,true));
-        else
-        {
-            if(auto.Ping is {} ping)auto=auto.WithPing(ping);
-            Change(auto,auto.Choice+". Для работающих правил нажми «Применить» в основном окне.");
-            ListScroll.ScrollToTop();
-        }
-    }
     void UseClick(object sender,RoutedEventArgs e)
     {
         if(current is not {} s)return;
@@ -388,7 +485,7 @@ public partial class SubscriptionWindow : Window
     void RemoveClick(object sender,RoutedEventArgs e)
     {
         if(preview||!Confirm("Удалить подписку из Moonlithe? При следующем применении правил будет использоваться WireGuard, если он добавлен."))return;
-        try{File.Delete(store.FileName);current=null;unreadable=false;Draw();Message("Подписка удалена из Moonlithe.");}
+        try{store.Clear();current=null;view="";countryTiles.Clear();serverTiles.Clear();unreadable=false;Draw();Message("Подписка удалена из Moonlithe.");}
         catch{Message("Не удалось удалить подписку.",true);}
     }
     void DropPending(object sender,RoutedEventArgs e)
@@ -405,61 +502,14 @@ public partial class SubscriptionWindow : Window
         PendingRow.Opacity=value.Length==0?1:0.6;
         ImportButton.Content=value.Length==0?"Добавить":"Добавить введённую";
     }
-    void Search(object sender,TextChangedEventArgs e){if(Rows!=null){DrawRows();ListScroll.ScrollToTop();}}
+    void Search(object sender,TextChangedEventArgs e){if(ServerList!=null){DrawLists();CountryScroll.ScrollToTop();ServerScroll.ScrollToTop();}}
     void Minimize(object sender,RoutedEventArgs e)=>WindowState=WindowState.Minimized;
     void DoneClick(object sender,RoutedEventArgs e)=>Close();
     void HandleKey(object sender,KeyEventArgs e)
     {
-        if(e.Key==Key.Escape){if(pingCancel!=null)pingCancel.Cancel();else Close();}
+        if(e.Key==Key.Escape){if(Map.IsOpen)OpenMap(false);else if(pingCancel!=null)pingCancel.Cancel();else Close();}
+        if(Map.IsOpen && e.Key is Key.OemPlus or Key.Add)Map.Zoom(1.5,true);
+        if(Map.IsOpen && e.Key is Key.OemMinus or Key.Subtract)Map.Zoom(1/1.5,true);
         if(e.Key==Key.Enter && Input.IsKeyboardFocused && !working)ImportClick(this,e);
-    }
-}
-
-// Regional indicators are separate glyphs on many Windows versions.
-internal static class ServerBadge
-{
-    static readonly (string Code,string Words,string Colors)[] Flags=[
-        ("SE","Швеция|Sweden",""),("FI","Финляндия|Finland",""),("NO","Норвегия|Norway",""),
-        ("DE","Германия|Germany","222431 DE3E42 F6C641"),("BG","Болгария|Bulgaria","FFFFFF 27996E D64241"),
-        ("NL","Нидерланды|Голландия|Netherlands","CB4045 FFFFFF 375BA7"),("PL","Польша|Poland","FFFFFF E6395D"),
-        ("FR","Франция|France","|3055A6 FFFFFF E9424C"),("IT","Италия|Italy","|20986B FFFFFF E9424C"),
-        ("BE","Бельгия|Belgium","|1C1D22 FFDC4E F4484A"),("IE","Ирландия|Ireland","|31A77C FFFFFF FF9343"),
-        ("AT","Австрия|Austria","EB3E55 FFFFFF EB3E55"),("EE","Эстония|Estonia","4692EA 1B1C24 FFFFFF"),
-        ("RU","Россия|Russia","FFFFFF 365EBC D44446"),("LT","Литва|Lithuania","FFC740 137565 C44649"),
-        ("RO","Румыния|Romania","|27469F FFD440 DE3F47"),("UA","Украина|Ukraine","256FCD FFDF36"),
-        ("GB","Британия|Kingdom",""),("CA","Канада|Canada",""),("US","США|United States","")];
-    internal static (FrameworkElement Element,string Name) Create(string name,int index)
-    {
-        var match=Regex.Match(name,@"(?:\ud83c[\udde6-\uddff]){2}");
-        string iso=match.Success?new string([(char)('A'+match.Value[1]-0xdde6),(char)('A'+match.Value[3]-0xdde6)]):"";
-        var info=Flags.FirstOrDefault(x=>iso!=""?x.Code==iso:x.Words.Split('|').Any(w=>name.Contains(w,StringComparison.OrdinalIgnoreCase)));
-        if(iso=="")iso=info.Code??"";
-        if(match.Success && name.Length>match.Length)name=name.Replace(match.Value,"").Trim();
-        var box=new Border{Width=31,Height=21,CornerRadius=new CornerRadius(4),Background=Ui.Color("#3B375B"),VerticalAlignment=VerticalAlignment.Center};
-        var c=new Canvas{Width=31,Height=21,Clip=new RectangleGeometry(new Rect(0,0,31,21),4,4)};
-        void Area(double x,double y,double width,double height,string hex)
-        {
-            var rect=new System.Windows.Shapes.Rectangle{Width=width,Height=height,Fill=Ui.Color("#"+hex)};
-            Canvas.SetLeft(rect,x);Canvas.SetTop(rect,y);c.Children.Add(rect);
-        }
-        if(!string.IsNullOrEmpty(info.Colors))
-        {
-            var vertical=info.Colors.StartsWith('|');
-            string[] colors=info.Colors.TrimStart('|').Split(' ');
-            double d=(vertical?31d:21d)/colors.Length;
-            for(int i=0;i<colors.Length;i++)
-                if(vertical)Area(i*d,0,d+1,21,colors[i]);else Area(0,i*d,31,d+1,colors[i]);
-        }
-        else if(iso is "SE" or "FI" or "NO")
-        {
-            Area(0,0,31,21,iso=="SE"?"1B6AB1":iso=="FI"?"FFFFFF":"CC3147");
-            var cross=iso=="SE"?"FFDA31":iso=="FI"?"285698":"FFFFFF";
-            Area(8,0,4,21,cross);Area(0,8,31,4,cross);
-            if(iso=="NO"){Area(9,0,2,21,"17356E");Area(0,9,31,2,"17356E");}
-        }
-        if(c.Children.Count!=0)box.Child=c;
-        else box.Child=new TextBlock{Text=iso!=""?iso:(index+1).ToString("00"),HorizontalAlignment=HorizontalAlignment.Center,
-            FontSize=11,FontWeight=FontWeights.SemiBold,Foreground=Ui.Color("#CFC8FF")};
-        return (box,name);
     }
 }

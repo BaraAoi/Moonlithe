@@ -7,11 +7,13 @@ namespace Moonlithe;
 
 internal sealed record Subscription
 {
-    public string Title {get;init;}="Подписка VLESS";
+    public string Title {get;init;}="Подписка";
     public string? Source {get;init;}
-    public List<VlessNode> Nodes {get;init;}=[];
+    public List<VpnNode> Nodes {get;init;}=[];
     public int Index {get;init;}
     public bool Automatic {get;init;}
+    // A country code: the automatic choice stays inside this country. Empty means the whole list.
+    public string Area {get;init;}="";
     public bool Refresh {get;init;}
     public int Interval {get;set;}=12;
     public bool Active {get;init;}
@@ -25,20 +27,24 @@ internal sealed record Subscription
     public bool SendDeviceId {get;init;}
     public PingReport? Ping {get;init;}
 
-    [JsonIgnore] public VlessNode Selected=>Nodes[Index];
-    [JsonIgnore] public string Choice=>Automatic?Ping?.Best is int best?
-        $"Автовыбор   ·   {Nodes[best].Caption}   ·   {Ping.Ms[best]} мс":"Автовыбор":Selected.Caption;
+    [JsonIgnore] public VpnNode Selected=>Nodes[Index];
+    internal bool Allowed(int i)=>Area=="" || Countries.Of(Nodes[i]).Code==Area;
+    // Servers without encryption or certificate checks are only taken when nothing else answers.
+    internal IEnumerable<int> Ranked(PingReport ping)=>Enumerable.Range(0,Nodes.Count).Where(i=>ping.Ms[i]>0 && Allowed(i))
+        .OrderBy(i=>Nodes[i].Weak).ThenBy(i=>ping.Ms[i]);
+    [JsonIgnore] internal int? Best=>Ping==null?null:Ranked(Ping).Select(i=>(int?)i).FirstOrDefault();
+    [JsonIgnore] public string Choice=>!Automatic?Selected.Caption:(Area==""?"Автовыбор":Countries.Get(Area).Name)+
+        (Best is int best?$"   ·   {Nodes[best].Caption}   ·   {Ping!.Ms[best]} мс":"");
     [JsonIgnore] public bool Expired=>Expires<=DateTimeOffset.UtcNow;
+    static string Size(long bytes)=>$"{bytes/1073741824.0:0.##} ГБ";
+    [JsonIgnore] public string Traffic=>Download!=null||Upload!=null?"Использовано "+Size((Download??0)+(Upload??0))+(Total is long total?" из "+Size(total):""):Total is long limit?"Лимит "+Size(limit):"";
+    [JsonIgnore] public string Term=>Expires is DateTimeOffset end?(Expired?"Истекла ":"До ")+end.ToLocalTime().ToString("dd.MM.yyyy"):"";
     [JsonIgnore] public string Usage
     {
         get
         {
-            static string Size(long bytes)=>$"{bytes/1073741824.0:0.##} ГБ";
-            List<string> parts=[];
-            if(Download!=null||Upload!=null)parts.Add("Использовано "+Size((Download??0)+(Upload??0))+(Total is long total?" из "+Size(total):""));
-            else if(Total is long t)parts.Add("Лимит "+Size(t));
-            if(Expires is DateTimeOffset end)parts.Add((Expired?"Истекла ":"До ")+end.ToLocalTime().ToString("dd.MM.yyyy"));
-            return parts.Count>0?string.Join("    ·    ",parts):"Нет данных о сроке и трафике";
+            string both=string.Join("    ·    ",new[]{Traffic,Term}.Where(x=>x!=""));
+            return both==""?"Нет данных о сроке и трафике":both;
         }
     }
 
@@ -51,10 +57,26 @@ internal sealed record Subscription
         if(Ping!=null && (Ping.Ms==null || Ping.Ms.Length!=Nodes.Count || Ping.Ms.Any(m=>m is <=0 or >60000)))
             throw new InvalidDataException("Проверь сохранённые результаты пинга.");
         foreach(var n in Nodes)n.Validate();
+        if(Area==null || Area!="" && !Enumerable.Range(0,Nodes.Count).Any(Allowed))throw new InvalidDataException("В списке больше нет серверов выбранной страны. Выбери другую.");
+    }
+
+    // The provider may give the same server another address on every request. Without this the
+    // manual choice and the rules pinned to a server would be lost with each update.
+    static void Follow(List<VpnNode> before,List<VpnNode> now)
+    {
+        static Dictionary<string,VpnNode> Unique(List<VpnNode> list,Func<VpnNode,string> key)=>
+            list.GroupBy(key).Where(g=>g.Count()==1).ToDictionary(g=>g.Key,g=>g.Single());
+        var exact=Unique(before,n=>n.Address);
+        var alike=Unique(before,n=>n.Likeness);
+        var single=Unique(now,n=>n.Likeness);
+        foreach(var node in now)
+            if((exact.TryGetValue(node.Address,out var same) || single.ContainsKey(node.Likeness) && alike.TryGetValue(node.Likeness,out same))
+                && same.SelectionKey!=node.Address)node.Anchor=same.SelectionKey;
     }
 
     internal Subscription PreserveSelection(Subscription old)
     {
+        Follow(old.Nodes,Nodes);
         int position=Nodes.FindIndex(n=>n.Identity==old.Selected.Identity);
         if(position<0)
         {
@@ -72,7 +94,7 @@ internal sealed record Subscription
             var values=Nodes.Select(n=>known.GetValueOrDefault(n.SelectionKey)).ToArray();
             if(values.Any(v=>v>0))prior=measured with {Recheck=true,Ms=values};
         }
-        return this with {Source=old.Source,Index=Math.Max(0,position),Automatic=old.Automatic,Active=old.Active,Ping=prior,
+        return this with {Source=old.Source,Index=Math.Max(0,position),Automatic=old.Automatic,Area=old.Area,Active=old.Active,Ping=prior,
             Refresh=old.Refresh,SendDeviceId=old.SendDeviceId};
     }
 
@@ -89,13 +111,13 @@ internal sealed record Subscription
         if(Expired)throw new InvalidDataException("Срок подписки истёк. Обнови список серверов.");
     }
     internal Subscription WithPing(PingReport report)=>this with {Ping=report,
-        Index=Automatic && report.Best is int best?best:Index};
-    internal bool NeedsPing(bool viaHapp)=>Automatic && Ping?.Fresh(viaHapp,DateTimeOffset.UtcNow)!=true;
-    internal VlessNode Choose()
+        Index=Automatic && Ranked(report).Select(i=>(int?)i).FirstOrDefault() is int best?best:Index};
+    internal bool NeedsPing(bool viaHapp)=>Automatic && (Best==null || Ping?.Fresh(viaHapp,DateTimeOffset.UtcNow)!=true);
+    internal VpnNode Choose()
     {
         EnsureCurrent();
         if(!Automatic)return Selected;
-        return Nodes[Ping?.Best??throw new InvalidDataException(PingTest.NoAnswer)];
+        return Nodes[Best??throw new InvalidDataException(PingTest.NoAnswer)];
     }
 }
 
@@ -123,47 +145,88 @@ internal static class SubscriptionClient
     internal static async Task<Subscription> Fetch(string url,bool sendDevice,CancellationToken ct,
         HttpMessageHandler? testHandler=null)
     {
-        var uri=SubscriptionParser.Link(url);
+        Uri first=SubscriptionParser.Link(url),uri=first;
         using var client=new HttpClient(testHandler??Transport()){Timeout=TimeSpan.FromSeconds(18),
             MaxResponseContentBufferSize=SubscriptionParser.MaxBytes};
-        using var request=new HttpRequestMessage(HttpMethod.Get,uri);
-        request.Headers.UserAgent.ParseAdd($"Moonlithe/{Edition.Version} (Windows; sing-box/1.14.12)");
-        request.Headers.Accept.ParseAdd("application/json, text/plain, */*;q=0.1");
-        // New installation identifier, scoped to this origin. Never read or imitate Happ's HWID.
-        if(sendDevice)request.Headers.Add("x-hwid",SubscriptionStore.DeviceFor(uri));
         try
         {
-            using var response=await client.SendAsync(request,ct);
-            var headers=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-            foreach(string k in Fields)
-                if(response.Headers.TryGetValues(k,out var v))headers[k]=string.Join(";",v);
-            SubscriptionParser.CheckResponse((int)response.StatusCode,headers);
-            var data=await response.Content.ReadAsByteArrayAsync(ct);
-            return SubscriptionParser.Parse(new UTF8Encoding(false,true).GetString(data),headers)
-                with {Source=url,SendDeviceId=sendDevice,Refresh=true};
+            for(int hop=0;;hop++)
+            {
+                using var request=new HttpRequestMessage(HttpMethod.Get,uri);
+                request.Headers.UserAgent.ParseAdd($"Moonlithe/{Edition.Version} (Windows; sing-box/1.14.12)");
+                request.Headers.Accept.ParseAdd("application/json, text/plain, */*;q=0.1");
+                // New installation identifier, scoped to this origin. Never read or imitate Happ's HWID.
+                if(sendDevice && uri.Authority==first.Authority)request.Headers.Add("x-hwid",SubscriptionStore.DeviceFor(uri));
+                using var response=await client.SendAsync(request,ct);
+                if((int)response.StatusCode is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is {} location && hop<5)
+                {
+                    var target=SubscriptionParser.Link(new Uri(uri,location).AbsoluteUri);
+                    // A redirect may not take the request out of HTTPS.
+                    if(uri.Scheme=="http" || target.Scheme=="https"){uri=target;continue;}
+                }
+                var headers=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                foreach(string k in Fields)
+                    if(response.Headers.TryGetValues(k,out var v))headers[k]=string.Join(";",v);
+                SubscriptionParser.CheckResponse((int)response.StatusCode,headers);
+                var data=await response.Content.ReadAsByteArrayAsync(ct);
+                var result=SubscriptionParser.Parse(new UTF8Encoding(false,true).GetString(data),headers);
+                string title=result.Title!=new Subscription().Title?result.Title:
+                    VpnNode.Display(Uri.UnescapeDataString(first.Fragment.TrimStart('#')),first.IdnHost);
+                return result with {Title=title,Source=url,SendDeviceId=sendDevice,Refresh=true};
+            }
         }
         catch(OperationCanceledException) when(!ct.IsCancellationRequested)
         {throw new InvalidDataException("Провайдер не ответил за 18 секунд. Повтори попытку позже.");}
-        catch(HttpRequestException){throw new InvalidDataException("Не удалось получить подписку по HTTPS. Проверь доступность адреса и размер ответа.");}
+        // The address check runs inside the connection, so its message arrives wrapped.
+        catch(HttpRequestException e) when(e.InnerException is InvalidDataException inner){throw new InvalidDataException(inner.Message);}
+        catch(HttpRequestException e){throw new InvalidDataException(e.HttpRequestError switch {
+            HttpRequestError.NameResolutionError=>"Адрес подписки не найден. Проверь ссылку и доступ к сети.",
+            HttpRequestError.SecureConnectionError=>"Сайт подписки не прошёл проверку сертификата HTTPS.",
+            HttpRequestError.ConfigurationLimitExceeded=>"Ответ провайдера больше 2 МБ.",
+            _=>"Не удалось связаться с сайтом подписки. Проверь ссылку и доступ к сети."});}
         catch(DecoderFallbackException){throw new InvalidDataException("Нужны данные в UTF-8.");}
     }
-    internal static async Task CheckEngine(Subscription data)
+
+    // Parse-only calls; no listeners, DNS lookups, or external traffic. One server that an engine
+    // refuses must not cost the whole subscription, so the list is halved until it is found.
+    internal static async Task<Subscription> CheckEngine(Subscription data)
     {
         data.Validate();
-        // One parse-only call for all servers; no listeners, DNS lookups, or external traffic.
-        string json=JsonSerializer.Serialize(new{
-            dns=new {servers=new[]{new {type="local",tag="plain-doh"}}},
-            outbounds=data.Nodes.Select((x,i)=>x.Outbound("node-"+i)).ToArray()
-        });
-        try{await Task.Run(()=>Engines.Check(json));}
-        catch(InvalidDataException){throw new InvalidDataException("sing-box отклонил параметры сервера. Предыдущий профиль сохранён.");}
+        var relay=Relay.Create();
+        int left=48;
+        async Task<List<VpnNode>> Keep(List<VpnNode> nodes)
+        {
+            if(left--<=0)return [];
+            try
+            {
+                var (outbounds,endpoints)=VpnNode.Build(nodes,i=>"node-"+i,relay);
+                string json=JsonSerializer.Serialize(new{
+                    dns=new {servers=new[]{new {type="local",tag="plain-doh"}}},
+                    outbounds,endpoints
+                });
+                var relayed=Relay.Needed(nodes);
+                await Task.WhenAll(Task.Run(()=>Engines.Check(json)),
+                    relayed.Length==0?Task.CompletedTask:Task.Run(()=>Engines.CheckRelay(relay.Configuration(relayed))));
+                return nodes;
+            }
+            catch(InvalidDataException) when(nodes.Count>1)
+            {
+                int half=nodes.Count/2;
+                return [..await Keep(nodes[..half]),..await Keep(nodes[half..])];
+            }
+            catch(InvalidDataException){return [];}
+        }
+        var good=await Keep(data.Nodes);
+        if(good.Count==data.Nodes.Count)return data;
+        if(good.Count==0)throw new InvalidDataException("Движки отклонили параметры всех серверов. Предыдущий профиль сохранён.");
+        return data with {Nodes=good,Index=Math.Max(0,good.IndexOf(data.Selected)),Ping=null,Skipped=data.Skipped+data.Nodes.Count-good.Count};
     }
 
     internal static async Task<Subscription> Update(Subscription old,CancellationToken cancel)
     {
-        var next=await Fetch(old.Source??throw new InvalidDataException("Это локальный файл."),old.SendDeviceId,cancel);
+        var next=await CheckEngine(await Fetch(old.Source??throw new InvalidDataException("Это локальный файл."),old.SendDeviceId,cancel));
         var merged=next.PreserveSelection(old);
-        await CheckEngine(merged);
+        merged.Validate();
         return merged;
     }
 }
@@ -176,8 +239,12 @@ internal sealed class SubscriptionStore
     static readonly string DefaultFolder=Path.GetDirectoryName(Vault.DefaultPath)!;
     readonly string folder;
     internal SubscriptionStore(string? directory=null)=>folder=directory??DefaultFolder;
-    internal string FileName=>Path.Combine(folder,"subscription.dpapi");
-    internal string Pending=>Path.Combine(folder,"pending-vless.dpapi");
+    // The stable version knows neither the new protocols nor their fields: it would take such a server
+    // for plain VLESS and drop the rest of the fields when it saves the list. Ice Beta keeps copies of its own.
+    internal string StableFile=>Path.Combine(folder,"subscription.dpapi");
+    internal string StablePending=>Path.Combine(folder,"pending-vless.dpapi");
+    internal string FileName=>Path.Combine(folder,"subscription-ice-beta.dpapi");
+    internal string Pending=>Path.Combine(folder,"pending-ice-beta.dpapi");
     const string Purpose="Moonlithe:vless:v1",PendingPurpose="Moonlithe:import:v1";
 
     static byte[] Read(string path,string tag)
@@ -198,9 +265,22 @@ internal sealed class SubscriptionStore
         finally{CryptographicOperations.ZeroMemory(plain);if(File.Exists(tmp))File.Delete(tmp);}
     }
 
+    // Once, at the first start. An empty file means that there is no subscription here and nothing to copy again.
+    internal void Adopt()
+    {
+        if(File.Exists(FileName))return;
+        if(File.Exists(StablePending) && !File.Exists(Pending))File.Copy(StablePending,Pending);
+        if(File.Exists(StableFile))File.Copy(StableFile,FileName);
+        else Clear();
+    }
+    internal void Clear()
+    {
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(FileName,[]);
+    }
     internal Subscription? Load()
     {
-        if(!File.Exists(FileName))return null;
+        if(!File.Exists(FileName) || new FileInfo(FileName).Length==0)return null;
         var plain=Read(FileName,Purpose);
         try
         {

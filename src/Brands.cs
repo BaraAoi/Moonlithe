@@ -14,7 +14,8 @@ internal static class Brands
     // Services without a glyph in Simple Icons get their colour and a letter.
     static readonly Dictionary<string,(string Colour,string Letter)> Letters=new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Яндекс"]=("#FC3F1D","Я"),["ANANTA"]=("#3FB7C9,#6A5AE0","A"),["Ями Аниме"]=("#FF8A5B,#E0457B","Я")
+        ["Госуслуги"]=("#0B5BD3","Г"),["Т-Банк"]=("#FFDD2D|#17171C","Т"),["Wildberries"]=("#CB11AB,#5B1E9E","WB"),
+        ["Booking"]=("#003B95","B"),["HoYoverse"]=("#2D3F73,#5FA8E8","H"),["ANANTA"]=("#3FB7C9,#6A5AE0","A"),["Ями Аниме"]=("#FF8A5B,#E0457B","Я")
     };
     // More addresses than the catalog has, so a rule with any other name is recognised too.
     static readonly (string Name,string Targets)[] Extra=[
@@ -28,7 +29,7 @@ internal static class Brands
     static Dictionary<string,string> Build()
     {
         var map=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-        foreach(var (name,targets) in Extra.Concat(MainWindow.Bundles).Concat(MainWindow.Sites))
+        foreach(var (name,targets) in Extra.Concat(Catalog.Services.Select(s=>(s.Name,s.All))))
             foreach(string target in targets.Split(','))map.TryAdd(target,name);
         return map;
     }
@@ -47,9 +48,11 @@ internal static class Brands
         return null;
     }
 
+    // «back|front»: the colour of the glyph is given only when white would not be seen.
+    static Brush Ink(string colours)=>colours.Split('|') is [_,var ink]?Ui.Color(ink):Brushes.White;
     static Brush Fill(string colours)
     {
-        var parts=colours.Split(',');
+        var parts=colours.Split('|')[0].Split(',');
         if(parts.Length==1)return Ui.Color(parts[0]);
         var brush=new LinearGradientBrush{StartPoint=new Point(0,1),EndPoint=new Point(1,0)};
         for(int i=0;i<parts.Length;i++)brush.GradientStops.Add(new(Ui.Color(parts[i]).Color,(double)i/(parts.Length-1)));
@@ -66,7 +69,9 @@ internal static class Brands
         {
             tile.Background=Fill(glyph.Colour);
             var shape=Geometry.Parse("F1 "+glyph.Shape);shape.Freeze();
-            tile.Child=new ShapePath{Data=shape,Fill=Brushes.White,Stretch=Stretch.Uniform,Width=size*.56,Height=size*.56,
+            // Words are wider than signs.
+            double part=shape.Bounds.Width>shape.Bounds.Height*1.7?.74:.56;
+            tile.Child=new ShapePath{Data=shape,Fill=Ink(glyph.Colour),Stretch=Stretch.Uniform,Width=size*part,Height=size*part,
                 HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
             return tile;
         }
@@ -82,7 +87,7 @@ internal static class Brands
         var (colour,letter)=brand!=null && Letters.TryGetValue(brand,out var known)?known:
             ("#3B375B",name.Length==0?"?":System.Globalization.StringInfo.GetNextTextElement(name).ToUpperInvariant());
         tile.Background=Fill(colour);
-        tile.Child=new TextBlock{Text=letter,FontSize=size*.45,FontWeight=FontWeights.Bold,Foreground=Brushes.White,
+        tile.Child=new TextBlock{Text=letter,FontSize=size*(letter.Length>1?.36:.45),FontWeight=FontWeights.Bold,Foreground=Ink(colour),
             HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         return tile;
     }

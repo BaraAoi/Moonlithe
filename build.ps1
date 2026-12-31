@@ -29,6 +29,7 @@ try {
     }
     Install-EngineFile 'sing-box.exe' 'A6537F3611A5B3859569D4669CC25668D6989D90B2345782E8B94754A7FD168C' 'https://github.com/SagerNet/sing-box/releases/download/v1.14.12/sing-box-1.14.12-windows-amd64.zip' '9AC21F14AA2B5E7C9F93109959403FCDBCE16932AF774E134C34F0EE0DA89A47'
     Install-EngineFile 'ciadpi.exe' 'EB53CEEEB981CC6735AC24BB1E51E725280B86630E80FDF19DDC4EE4A5B54EF4' 'https://github.com/hufrea/byedpi/releases/download/v0.17.3/byedpi-17.3-x86_64-w64.zip' '70D2C94147193CB915F9C6EB5144B8D404DACBCFA90BDA2383B6B211AFAFA456'
+    Install-EngineFile 'xray.exe' 'AE822A90C80378365C4656B6606B3F226D36AA7CD4C1255C37FB8F031FCAB3EB' 'https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-windows-64.zip' '911102B2E68F91E38C44A54081657C25C586A1F4119A809B68E24C2E382A369D'
     # Extract only the pinned runtime files. Never distribute or execute service scripts.
     $zapretHash = 'D684DD566FF286A4C4FC5615E06455058859F01E98142E2853468A9509AC3D70'
     $zapretName = 'zapret-discord-youtube-2.0.0'
@@ -80,7 +81,7 @@ try {
     $files = @('Moonlithe.exe','Moonlithe.dll','Moonlithe.deps.json','Moonlithe.runtimeconfig.json','README.md',
         'Microsoft.Web.WebView2.Core.dll','runtimes/win-x64/native/WebView2Loader.dll','engine/WebView2.LICENSE','engine/WebView2.NOTICE',
         'engine/sing-box.exe','engine/ciadpi.exe','engine/ByeDPI.LICENSE','engine/sing-box.LICENSE','engine/GPL-3.0.txt','engine/SOURCES.md',
-        'server/README.md','server/setup.sh','engine/zapret.LICENSE','engine/led-ui.LICENSE') + $zapretFiles
+        'server/README.md','server/setup.sh','engine/zapret.LICENSE','engine/led-ui.LICENSE','engine/xray.exe','engine/xray.LICENSE','engine/maps.LICENSE','engine/logos.LICENSE') + $zapretFiles
     $archive = [IO.Compression.ZipFile]::Open((Join-Path $PWD "$zip.tmp"),[IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($file in $files) {

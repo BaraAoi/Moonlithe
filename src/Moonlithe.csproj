@@ -24,11 +24,13 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" GeneratePathProperty="true"/>
     <Content Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" Link="engine/WebView2.LICENSE" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" Link="engine/WebView2.NOTICE" CopyToOutputDirectory="PreserveNewest"/>
-    <Content Include="../vendor/sing-box.exe;../vendor/ciadpi.exe;../vendor/*.LICENSE;../vendor/GPL-3.0.txt;../vendor/SOURCES.md" Link="engine/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="../vendor/sing-box.exe;../vendor/ciadpi.exe;../vendor/xray.exe;../vendor/*.LICENSE;../vendor/GPL-3.0.txt;../vendor/SOURCES.md" Link="engine/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../server/setup.sh;../server/README.md" Link="server/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../README.md')"/>
     <Resource Include="Moonlithe.ico" />
     <Resource Include="MoonLro.jpg" />
+    <EmbeddedResource Include="Flags.txt" LogicalName="Flags.txt"/>
+    <EmbeddedResource Include="World.bin" LogicalName="World.bin"/>
     <EmbeddedResource Include="../vendor/zapret.sha256" LogicalName="zapret.sha256"/>
     <EmbeddedResource Include="../.cache/strategies.json" LogicalName="strategies.json"/>
     <EmbeddedResource Include="../.cache/original.json" LogicalName="original.json"/>

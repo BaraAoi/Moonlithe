@@ -41,6 +41,15 @@ internal static class Motion
         page.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(190)));
         shift.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(9,0,TimeSpan.FromMilliseconds(260)){EasingFunction=Out});
     }
+    // One card of a list comes up to its place, after a pause.
+    internal static void Arrive(FrameworkElement card,int wait)
+    {
+        if(!On)return;
+        var shift=new TranslateTransform();card.RenderTransform=shift;
+        var pause=TimeSpan.FromMilliseconds(wait);
+        card.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(260)){BeginTime=pause,FillBehavior=FillBehavior.Stop});
+        shift.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(12,0,TimeSpan.FromMilliseconds(420)){BeginTime=pause,EasingFunction=Out});
+    }
     internal static void Pop(FrameworkElement shade,FrameworkElement dialog)
     {
         if(!On || !dialog.IsLoaded)return;
@@ -93,12 +102,12 @@ internal static class Frame
     };
 }
 
-// One line icon. Takes the text colour of its parent.
+// One line icon. Takes the text colour of its parent. It moves once when the pointer comes to its button or row.
 public sealed class Glyph : FrameworkElement
 {
     static readonly Dictionary<string,Geometry> cache=[];
-    public static readonly DependencyProperty KindProperty=DependencyProperty.Register(nameof(Kind),typeof(string),typeof(Glyph),
-        new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
+    static DependencyProperty Add<T>(string name,T value)=>DependencyProperty.Register(name,typeof(T),typeof(Glyph),new FrameworkPropertyMetadata(value,FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty KindProperty=Add<string?>(nameof(Kind),null),ClockProperty=Add("Clock",-1d),HoldProperty=Add("Hold",0d);
     public static readonly DependencyProperty ForegroundProperty=TextElement.ForegroundProperty.AddOwner(typeof(Glyph),
         new FrameworkPropertyMetadata(Brushes.White,FrameworkPropertyMetadataOptions.Inherits|FrameworkPropertyMetadataOptions.AffectsRender));
     // The icon of a button. Its template draws it before the text.
@@ -108,15 +117,71 @@ public sealed class Glyph : FrameworkElement
     public string? Kind {get=>(string?)GetValue(KindProperty);set=>SetValue(KindProperty,value);}
     public Brush Foreground {get=>(Brush)GetValue(ForegroundProperty);set=>SetValue(ForegroundProperty,value);}
 
-    public Glyph(){Width=Height=18;IsHitTestVisible=false;VerticalAlignment=VerticalAlignment.Center;}
+    // Not in the constructor: a value set there would win over the size that a template gives.
+    static Glyph()
+    {
+        WidthProperty.OverrideMetadata(typeof(Glyph),new FrameworkPropertyMetadata(18d));
+        HeightProperty.OverrideMetadata(typeof(Glyph),new FrameworkPropertyMetadata(18d));
+    }
+    UIElement? host;
+    public Glyph()
+    {
+        IsHitTestVisible=false;VerticalAlignment=VerticalAlignment.Center;
+        Loaded+=(_,_)=>{
+            Leave();
+            DependencyObject? up=this;
+            while(up!=null && up is not ButtonBase)up=VisualTreeHelper.GetParent(up);
+            host=up as UIElement;
+            if(host!=null){host.MouseEnter+=Enter;host.MouseLeave+=Rest;}
+        };
+        Unloaded+=(_,_)=>Leave();
+    }
+    void Leave(){if(host!=null){host.MouseEnter-=Enter;host.MouseLeave-=Rest;host=null;}}
+    void Enter(object sender,MouseEventArgs e)=>Play();
+    void Rest(object sender,MouseEventArgs e)=>Motion.To(this,HoldProperty,0,260,Motion.Out);
+    internal void Play()
+    {
+        if(!Motion.On || Kind==null || !IconData.Moving.TryGetValue(Kind,out var lines))return;
+        var moves=lines.SelectMany(l=>l.Moves).ToArray();
+        if(moves.Any(m=>m.Held))Motion.To(this,HoldProperty,1,420,Motion.Spring);
+        // A motion that has begun comes to its end first.
+        if((double)GetValue(ClockProperty)>=0 || moves.All(m=>m.Held))return;
+        double time=moves.Where(m=>!m.Held).Max(m=>m.Wait+m.Time);
+        BeginAnimation(ClockProperty,new DoubleAnimation(0,time,TimeSpan.FromSeconds(time)){FillBehavior=FillBehavior.Stop});
+    }
     protected override void OnRender(DrawingContext dc)
     {
         if(Kind==null || !IconData.Shapes.TryGetValue(Kind,out var data))return;
-        if(!cache.TryGetValue(Kind,out var shape)){shape=Geometry.Parse(data);shape.Freeze();cache[Kind]=shape;}
-        double size=Math.Min(ActualWidth,ActualHeight);
+        double size=Math.Min(ActualWidth,ActualHeight),clock=(double)GetValue(ClockProperty),hold=(double)GetValue(HoldProperty);
         dc.PushTransform(new TranslateTransform((ActualWidth-size)/2,(ActualHeight-size)/2));
         dc.PushTransform(new ScaleTransform(size/24,size/24));
-        dc.DrawGeometry(null,new Pen(Foreground,2){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round},shape);
+        Pen Pencil()=>new(Foreground,2){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round};
+        if((clock>=0 || hold!=0) && IconData.Moving.TryGetValue(Kind,out var lines))
+        {
+            // What flies away leaves through the edge of the icon.
+            dc.PushClip(new RectangleGeometry(new(-1.5,-1.5,27,27)));
+            foreach(var line in lines)
+            {
+                double drawn=1;int pushed=0;var pen=Pencil();
+                foreach(var move in line.Moves.Reverse())
+                {
+                    dc.PushTransform(move.Place(clock,hold));dc.PushOpacity(move.Opacity(clock,hold));pushed+=2;
+                    drawn*=move.Drawn(clock,hold);
+                }
+                if(drawn<1)
+                {
+                    pen.DashStyle=new DashStyle([Math.Max(.001,line.Length*drawn/2),line.Length],0);pen.DashCap=PenLineCap.Round;
+                }
+                if(drawn>.004)dc.DrawGeometry(null,pen,line.Shape);
+                while(pushed-->0)dc.Pop();
+            }
+            dc.Pop();
+        }
+        else
+        {
+            if(!cache.TryGetValue(Kind,out var shape)){shape=Geometry.Parse(data);shape.Freeze();cache[Kind]=shape;}
+            dc.DrawGeometry(null,Pencil(),shape);
+        }
         dc.Pop();dc.Pop();
     }
 }
@@ -143,18 +208,15 @@ public sealed class Surface : Decorator
     public bool IsHot {get=>(bool)GetValue(IsHotProperty);set=>SetValue(IsHotProperty,value);}
     public bool IsDown {get=>(bool)GetValue(IsDownProperty);set=>SetValue(IsDownProperty,value);}
     double Glow=>(double)GetValue(GlowProperty);
-
     readonly ScaleTransform scale=new();
     Point light;
     public Surface(){RenderTransform=scale;RenderTransformOrigin=new Point(.5,.5);}
 
     void Hot(bool on)
     {
-        if(TemplatedParent is UIElement owner)
-        {
-            owner.MouseMove-=Follow;
-            if(on)owner.MouseMove+=Follow;
-        }
+        var owner=TemplatedParent as UIElement??this;
+        owner.MouseMove-=Follow;
+        if(on)owner.MouseMove+=Follow;
         if(on)light=Mouse.GetPosition(this);
         Motion.To(this,GlowProperty,on?1:0,on?120:240,Motion.Out,IsLoaded);
     }

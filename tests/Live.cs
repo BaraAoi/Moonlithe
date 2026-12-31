@@ -46,7 +46,7 @@ internal static partial class Tests
                     Check(Math.Abs(((System.Windows.Controls.Panel)w.NavRules.Parent).Children.Cast<Button>().Single(b=>b.Tag as string==page.ToString())
                         .TranslatePoint(new System.Windows.Point(),w.NavMark).Y)<.5,"highlight reached "+name);
                 }
-                var picker=(ModePicker)((System.Windows.Controls.DockPanel)((System.Windows.Controls.Border)w.Rows.Children[2]).Child).Children[1];
+                var picker=PickerOf(w.Rows.Children[2]);
                 FindButton(picker,Ui.Label(Route.Vpn))!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Task.Delay(70);Shot("mode-moving");await Task.Delay(500);Shot("mode");
                 w.OpenEdit(null);await Task.Delay(50);Shot("dialog-moving");await Task.Delay(500);Shot("dialog");
@@ -81,13 +81,13 @@ internal static partial class Tests
             if(b is System.Windows.Controls.CheckBox c)c.IsChecked=c.IsChecked!=true;
             b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Console.WriteLine($"{name}: handler {timer.ElapsedMilliseconds} ms, {await film}");
-            Check(focus && !FocusRing.GetShown(b),name+" has the focus, without an outline");
+            Check(focus && !FocusRing.GetShown(b),name+" has the focus, without an outline"+(w.IsActive?"":", but another window is active"));
         }
         app.Startup+=async (_,_)=>{
             try
             {
                 w.Show();await Task.Delay(700);
-                ModePicker Row(int i)=>(ModePicker)((System.Windows.Controls.DockPanel)((System.Windows.Controls.Border)w.Rows.Children[i]).Child).Children[1];
+                ModePicker Row(int i)=>PickerOf(w.Rows.Children[i]);
                 Button In(ModePicker p,Route mode)=>FindButton(p,Ui.Label(mode))!;
                 await Press("global-dpi",In(w.GlobalMode,Route.Dpi),w.GlobalMode);
                 await Press("global-vpn",In(w.GlobalMode,Route.Vpn),w.GlobalMode);
@@ -96,6 +96,43 @@ internal static partial class Tests
                 await Press("row-direct",In(Row(1),Route.Direct),Row(1));
                 await Press("menu",w.NavSettings,(FrameworkElement)w.NavRules.Parent);
                 await Press("switch",w.TrayOption,w.TrayOption);
+                // An icon moves once when the pointer comes to its button, then stands still again.
+                T? Part<T>(DependencyObject o) where T:DependencyObject
+                {
+                    if(o is T found)return found;
+                    for(int i=0;i<System.Windows.Media.VisualTreeHelper.GetChildrenCount(o);i++)if(Part<T>(System.Windows.Media.VisualTreeHelper.GetChild(o,i)) is T inner)return inner;
+                    return null;
+                }
+                void Pointer(UIElement to,RoutedEvent what)=>to.RaiseEvent(new System.Windows.Input.MouseEventArgs(Mouse.PrimaryDevice,Environment.TickCount){RoutedEvent=what});
+                foreach(var (name,button) in new[]{("hover-routes",(FrameworkElement)w.NavRules),("hover-gear",w.NavSettings),("hover-button",w.StrategyButton)})
+                {
+                    var icon=Part<Glyph>(button)!;
+                    var film=Film(w,button,name);await Task.Delay(30);
+                    Pointer(button,Mouse.MouseEnterEvent);await Task.Delay(120);
+                    bool moved=(double)icon.GetValue(Glyph.ClockProperty)>0 || (double)icon.GetValue(Glyph.HoldProperty)>0;
+                    Console.WriteLine(name+": "+await film);
+                    Pointer(button,Mouse.MouseLeaveEvent);await Task.Delay(700);
+                    Check(moved && (double)icon.GetValue(Glyph.ClockProperty)<0 && (double)icon.GetValue(Glyph.HoldProperty)==0,name+" moves once and rests");
+                }
+                async Task Turn(string name,FrameworkElement area,Action what){var film=Film(w,area,name);await Task.Delay(30);what();Console.WriteLine(name+": "+await film);await Task.Delay(700);}
+                // Real frames of the window, without the cost of filming them.
+                async Task<string> Pace(int ms,Action<int> each)
+                {
+                    var times=new List<double>();TimeSpan last=default;int n=0;
+                    void Tick(object? o,EventArgs e){var now=((System.Windows.Media.RenderingEventArgs)e).RenderingTime;if(now==last)return;if(last!=default)times.Add((now-last).TotalMilliseconds);last=now;each(n++);}
+                    System.Windows.Media.CompositionTarget.Rendering+=Tick;await Task.Delay(ms);System.Windows.Media.CompositionTarget.Rendering-=Tick;
+                    times.Sort();
+                    return $"{times.Count} frames in {ms} ms, median {times[times.Count/2]:0.0} ms, slowest {times[^1]:0.0} ms";
+                }
+                w.ShowPage(0);await Task.Delay(600);
+                Console.WriteLine("pace, the page at rest: "+await Pace(600,_=>{}));
+                Console.WriteLine("pace, the list scrolls: "+await Pace(800,n=>w.ListScroll.ScrollToVerticalOffset(n%60)));
+                w.subscription=DemoWorld() with {Area="NL"};w.ShowSubscription();w.ShowPage(3);await Task.Delay(500);
+                await Turn("page-routes",w.ContentGrid,()=>w.ShowPage(0));
+                await Turn("page-server",w.ContentGrid,()=>w.ShowPage(1));
+                // The map on the page of the server turns after the hand and stays fast.
+                Check(w.InputHitTest(w.Earth.TranslatePoint(new(w.Earth.ActualWidth*.7,150),w))==w.Earth,"the map answers the pointer");
+                Console.WriteLine("pace, the map turns: "+await Pace(1200,n=>{if(n==0){w.subscription=w.subscription! with {Area="JP"};w.ShowSubscription();}}));
                 // Messages to this window only. The real pointer and keyboard are not involved.
                 IntPtr handle=new WindowInteropHelper(w).Handle;
                 async Task Tab(){PostMessage(handle,0x100,9,0x000F0001);PostMessage(handle,0x101,9,unchecked((nint)0xC00F0001));await Task.Delay(120);}
@@ -115,11 +152,114 @@ internal static partial class Tests
         app.Run();
         if(error!=null)throw error;
     }
+    // Manual: the landscape of the first page, into .cache/render/night.png, and what its motion costs.
+    static void FilmNight()
+    {
+        var app=new App();app.InitializeComponent();
+        string engines=Path.Combine(".cache/tests",Guid.NewGuid().ToString("N"));
+        var w=new MainWindow(Settings.Factory(),true,new EngineStore(engines)){ShowActivated=false,ShowInTaskbar=false,
+            WindowStartupLocation=WindowStartupLocation.Manual,Left=-4000,Top=0};
+        app.MainWindow=w;Directory.CreateDirectory(".cache/render");
+        Exception? error=null;
+        app.Startup+=async (_,_)=>{
+            try
+            {
+                w.Show();await Task.Delay(900);
+                var root=(FrameworkElement)w.Content;var hero=w.Hero;
+                var at=hero.TranslatePoint(new(),root);int wide=(int)hero.ActualWidth,high=(int)hero.ActualHeight;
+                var shots=new List<(string Name,BitmapSource Image,byte[] Raw)>();
+                void Shot(string name)
+                {
+                    var whole=new RenderTargetBitmap((int)root.ActualWidth,(int)root.ActualHeight,96,96,System.Windows.Media.PixelFormats.Pbgra32);whole.Render(root);
+                    var part=new CroppedBitmap(whole,new((int)at.X,(int)at.Y,wide,high));var raw=new byte[wide*high*4];part.CopyPixels(raw,wide*4,0);
+                    shots.Add((name,part,raw));
+                }
+                bool Same(int a,int b)=>shots[a].Raw.AsSpan().SequenceEqual(shots[b].Raw);
+                var night=w.Landscape;
+                Shot("background");await Task.Delay(400);Shot("background, later");
+                Check(Same(0,1) || w.IsActive,"the scene stands still while the window is in the background");
+                night.Always=true;
+                foreach(int second in new[]{3,14,26,38,50,75}){night.Jump(second);await Task.Delay(90);Shot(second+" s");}
+                Check(!Same(2,4),"the scene lives in an open window");
+                night.Jump(75);
+                foreach(var (name,to) in new[]{("pointer on the left",new System.Windows.Point(-1,-.6)),("pointer on the right",new(1,.8)),("pointer away",new())})
+                {night.Look(to);await Task.Delay(1300);Shot(name);}
+                night.Active=true;
+                foreach(int ms in new[]{150,250,900}){await Task.Delay(ms);Shot("on, +"+ms+" ms");}
+                night.Active=false;await Task.Delay(1300);
+
+                async Task<string> Cost(string name)
+                {
+                    using var me=Process.GetCurrentProcess();var before=me.TotalProcessorTime;var timer=Stopwatch.StartNew();
+                    await Task.Delay(3500);me.Refresh();
+                    return $"{name}: {(me.TotalProcessorTime-before).TotalMilliseconds/timer.ElapsedMilliseconds*100:0.0}% of one core";
+                }
+                night.Always=false;await Task.Delay(300);Console.WriteLine(await Cost("standing still"));
+                night.Always=true;Console.WriteLine(await Cost("alive"));
+                int n=0;void Wave(object? o,EventArgs e){n++;night.Look(new(Math.Sin(n/20d),Math.Cos(n/27d)));}
+                System.Windows.Media.CompositionTarget.Rendering+=Wave;Console.WriteLine(await Cost("under a moving pointer")+", "+n/3.5+" frames per second");
+                System.Windows.Media.CompositionTarget.Rendering-=Wave;
+
+                var sheet=new System.Windows.Media.DrawingVisual();
+                using(var dc=sheet.RenderOpen())
+                {
+                    dc.DrawRectangle(System.Windows.Media.Brushes.Black,null,new(0,0,2000,4000));
+                    for(int i=0;i<shots.Count;i++)
+                    {
+                        double x=i%2*(wide+8),y=i/2*(high+20);
+                        dc.DrawText(new(shots[i].Name,System.Globalization.CultureInfo.InvariantCulture,System.Windows.FlowDirection.LeftToRight,new("Segoe UI"),12,System.Windows.Media.Brushes.White,1),new(x+4,y+1));
+                        dc.DrawImage(shots[i].Image,new(x,y+18,wide,high));
+                    }
+                }
+                var all=new RenderTargetBitmap(2*(wide+8),(shots.Count+1)/2*(high+20),96,96,System.Windows.Media.PixelFormats.Pbgra32);all.Render(sheet);
+                var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(all));
+                using var file=File.Create(".cache/render/night.png");png.Save(file);
+            }
+            catch(Exception e){error=e;}
+            finally{w.Close();app.Shutdown();}
+        };
+        app.Run();
+        if(error!=null)throw error;
+    }
+    // Manual: the same for the choice of a country, into .cache/render/press-country-*.png.
+    static void FilmCountries()
+    {
+        var app=new App();app.InitializeComponent();
+        var w=new SubscriptionWindow(null,DemoWorld(),true){ShowActivated=false,ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=-4000,Top=0,Width=980,Height=790};
+        app.MainWindow=w;Directory.CreateDirectory(".cache/render");
+        Exception? error=null;
+        app.Startup+=async (_,_)=>{
+            try
+            {
+                w.Show();await Task.Delay(900);
+                async Task Pick(string name,GlideList list,string key,FrameworkElement area)
+                {
+                    var film=Film(w,area,name);await Task.Delay(40);
+                    var timer=Stopwatch.StartNew();
+                    ((Button)list.Item(key)!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Console.WriteLine($"{name}: handler {timer.ElapsedMilliseconds} ms, {await film}");
+                    await Task.Delay(250);
+                }
+                await Pick("country-map",w.CountryList,"DE",w.Stage);
+                await Pick("country-far",w.CountryList,"JP",w.Stage);
+                await Pick("country-tiles",w.CountryList,"SE",w.CountryScroll);
+                await Pick("country-servers",w.CountryList,"NL",w.ServerScroll);
+                await Pick("country-server",w.ServerList,"5",w.ServerScroll);
+                await Pick("country-all",w.CountryList,"",w.ServerScroll);
+                Check(w.PlaceText.Text=="Россия" && w.CountryList.Selected=="","the last choice is shown");
+            }
+            catch(Exception e){error=e;}
+            finally{w.Close();app.Shutdown();}
+        };
+        app.Run();
+        if(error!=null)throw error;
+    }
     static async Task<string> Film(Window w,FrameworkElement area,string name)
     {
         const int pad=8,ms=700;
         var root=(FrameworkElement)w.Content;var at=area.TranslatePoint(new(-pad,-pad),root);
-        var part=new Int32Rect((int)at.X,(int)at.Y,(int)area.ActualWidth+pad*2,Math.Min((int)area.ActualHeight,232)+pad*2);
+        int left=Math.Max(0,(int)at.X),top=Math.Max(0,(int)at.Y);
+        var part=new Int32Rect(left,top,Math.Min((int)area.ActualWidth+pad*2,(int)root.ActualWidth-left),Math.Min(Math.Min((int)area.ActualHeight,232)+pad*2,(int)root.ActualHeight-top));
         var frames=new List<(long Ms,BitmapSource Image)>();byte[] last=[];int taken=0;long gap=0,before=0;
         var clock=Stopwatch.StartNew();var done=new TaskCompletionSource();
         void Frame(object? sender,EventArgs e)

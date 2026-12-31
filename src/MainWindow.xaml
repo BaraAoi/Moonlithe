@@ -71,8 +71,11 @@
              </StackPanel>
             </Border>
           </Grid>
-          <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,8,21" Padding="17,12">
+          <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,8,22" Padding="11,0" Height="62">
             <DockPanel><local:ModePicker x:Name="GlobalMode" DockPanel.Dock="Right"/>
+                <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource Tint}" BorderBrush="{StaticResource Rim}" BorderThickness="1" Margin="0,0,12,0">
+                    <local:Glyph Kind="globe" Foreground="#CFC8FF" HorizontalAlignment="Center"/>
+                </Border>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
                     <TextBlock Text="Все остальные подключения" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="Когда ни одно правило не подошло" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,3,0,0"/>
@@ -88,23 +91,39 @@
               </Grid>
               <StackPanel Orientation="Horizontal"><TextBlock Text="Мои правила" Style="{StaticResource H2}"/><TextBlock x:Name="Count" Foreground="{StaticResource Muted}" Margin="9,2,0,0"/></StackPanel>
           </DockPanel>
-          <Border Grid.Row="3" Style="{StaticResource Card}" Padding="0,4,0,4" Margin="0,0,8,0">
-              <ScrollViewer x:Name="ListScroll" Style="{StaticResource Scroller}" PanningMode="VerticalOnly">
-                  <StackPanel x:Name="Rows" Margin="10,0,8,0"/>
-              </ScrollViewer>
+          <ScrollViewer x:Name="ListScroll" Grid.Row="3" Style="{StaticResource Scroller}" PanningMode="VerticalOnly" ScrollChanged="ListMoved" SizeChanged="ListSized">
+              <UniformGrid x:Name="Rows" Columns="1" VerticalAlignment="Top" Margin="0,0,-2,0"/>
+          </ScrollViewer>
+          <!-- Cards go under the edges of the list, not through a cut. -->
+          <Border x:Name="ListTop" Grid.Row="3" VerticalAlignment="Top" Height="22" Margin="0,0,8,0" Opacity="0" IsHitTestVisible="False">
+              <Border.Background><LinearGradientBrush EndPoint="0,1"><GradientStop Color="#0C0B11"/><GradientStop Color="#000C0B11" Offset="1"/></LinearGradientBrush></Border.Background>
+          </Border>
+          <Border x:Name="ListEnd" Grid.Row="3" VerticalAlignment="Bottom" Height="40" Margin="0,0,8,0" Opacity="0" IsHitTestVisible="False">
+              <Border.Background><LinearGradientBrush EndPoint="0,1"><GradientStop Color="#000C0B11"/><GradientStop Color="#0C0B11" Offset="1"/></LinearGradientBrush></Border.Background>
           </Border>
       </Grid>
       <ScrollViewer x:Name="ServerPage" Margin="0,0,-7,0" Visibility="Collapsed" Style="{StaticResource Scroller}">
         <StackPanel Margin="0,0,15,0">
-          <Border Style="{StaticResource Card}" Margin="0,0,0,15">
-            <StackPanel>
-              <DockPanel>
-                <Button DockPanel.Dock="Right" x:Name="SubscriptionButton" Click="ManageSubscription" Style="{StaticResource Primary}" Margin="12,0,0,0" Content="Добавить подписку" local:Glyph.Of="globe"/>
-                <TextBlock x:Name="SubscriptionTitle" Style="{StaticResource H2}" TextTrimming="CharacterEllipsis"/>
-              </DockPanel>
-              <TextBlock x:Name="SubscriptionInfo" Style="{StaticResource Note}" Margin="0,8,0,0"/>
-              <TextBlock x:Name="RefreshStatus" Style="{StaticResource Note}" Foreground="{StaticResource Warn}"/>
-            </StackPanel>
+          <!-- The map is here and in the choice of a country only. -->
+          <Border x:Name="MapCard" Height="286" Margin="0,0,0,15" CornerRadius="18" Background="#100E17" BorderBrush="{StaticResource Rim}" BorderThickness="1">
+            <Grid>
+              <local:Globe x:Name="Earth" Fold="284"/>
+              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left" Margin="24,0,0,0">
+                <TextBlock x:Name="SubscriptionTitle" Foreground="{StaticResource Muted}" MaxWidth="320" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"/>
+                <StackPanel Orientation="Horizontal" Margin="0,11,0,0" Height="40">
+                  <local:Flag x:Name="ServerFlag" Width="34" Height="34" Margin="0,0,12,0"/>
+                  <TextBlock x:Name="ServerPlace" FontFamily="{StaticResource Display}" FontSize="28" FontWeight="SemiBold" MaxWidth="300" TextTrimming="CharacterEllipsis" Margin="0,-3,0,0"/>
+                </StackPanel>
+                <StackPanel x:Name="ServerSpeed" Orientation="Horizontal" Margin="1,9,0,0">
+                  <local:Signal x:Name="ServerSignal"/>
+                  <TextBlock x:Name="ServerTime" FontWeight="SemiBold" Margin="7,0,12,0"/>
+                  <TextBlock x:Name="ServerNode" Foreground="{StaticResource Muted}" MaxWidth="205" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+                <TextBlock x:Name="SubscriptionInfo" Style="{StaticResource Note}" Margin="1,9,0,0" MaxWidth="330" HorizontalAlignment="Left"/>
+                <Button x:Name="SubscriptionButton" Click="ManageSubscription" Style="{StaticResource Primary}" Height="40" MinWidth="150" Margin="0,18,0,0" HorizontalAlignment="Left" Content="Добавить подписку" local:Glyph.Of="globe"/>
+                <TextBlock x:Name="RefreshStatus" Style="{StaticResource Note}" Foreground="{StaticResource Warn}" MaxWidth="330" HorizontalAlignment="Left"/>
+              </StackPanel>
+            </Grid>
           </Border>
           <Border Style="{StaticResource Card}">
             <StackPanel>
@@ -161,18 +180,6 @@
                 <TextBlock Style="{StaticResource Note}" Margin="0,7,0,14" Text="Проверим Discord, голосовой шлюз, UDP и главную YouTube в приватном окне WebView2. Без входа в аккаунт и записи звука. Воспроизведение видео не проверяется."/>
                 <Button Style="{StaticResource Primary}" Content="Проверить подключение" x:Name="ServiceButton" local:Glyph.Of="activity" Click="ServiceClick" HorizontalAlignment="Left"/>
                 <TextBlock Style="{StaticResource Note}" x:Name="ServiceResult" Margin="0,12,0,0" Visibility="Collapsed"/>
-              </StackPanel>
-            </Border>
-            <Border Style="{StaticResource Card}" Margin="0,15,0,0">
-              <StackPanel>
-                <TextBlock Text="Яндекс и ANANTA" Style="{StaticResource H2}"/>
-                <TextBlock Style="{StaticResource Note}" Margin="0,7,0,12" Text="Проверим поиск по слову test и сайт ANANTA в чистом WebView2. Отдельное окно Edge использует выбранный сервер VLESS только для двух шаблонов. Оно не меняет настройки Windows."/>
-                <WrapPanel>
-                  <Button x:Name="SiteButton" Click="CheckSites" Content="Проверить сайты" Margin="0,0,8,4"/>
-                  <Button Click="AddSites" Content="Добавить правила VPN" Margin="0,0,8,4"/>
-                  <Button Click="OpenSites" Content="Открыть в отдельном Edge" Margin="0,0,0,4" local:Glyph.Of="external"/>
-                </WrapPanel>
-                <TextBlock x:Name="SiteStatus" Style="{StaticResource Note}" Visibility="Collapsed" Margin="0,8,0,0"/>
               </StackPanel>
             </Border>
             <Border Style="{StaticResource Card}" Margin="0,15,0,0">
@@ -302,36 +309,45 @@
             <TextBlock Text="Стратегия zapret" Style="{StaticResource H2}"/>
           </DockPanel>
           <TextBlock Style="{StaticResource Note}" Text="Оставь автоматический подбор или закрепи стратегию для всех доменов Анти-DPI." Margin="0,6,0,12"/>
-          <Button x:Name="AutomaticDpi" Content="Автовыбор" Click="PickStrategy" Tag="Auto" Margin="3"/>
-          <ScrollViewer MaxHeight="372" Style="{StaticResource Scroller}" Margin="0,6,-12,0"><UniformGrid x:Name="StrategyList" Columns="3" Margin="0,0,12,0"/></ScrollViewer>
+          <Button x:Name="AutomaticDpi" Content="Автовыбор" Click="PickStrategy" Tag="Auto"/>
+          <ScrollViewer MaxHeight="372" Style="{StaticResource Scroller}" Margin="-3,6,-15,0"><UniformGrid x:Name="StrategyList" Columns="3" Margin="0,0,12,0"/></ScrollViewer>
         </StackPanel>
       </Border>
     </Border>
     <Border Grid.ColumnSpan="2" Background="{StaticResource Shade}" x:Name="Overlay" Visibility="Collapsed" WindowChrome.IsHitTestVisibleInChrome="True">
-        <Border x:Name="RuleDialog" Style="{StaticResource Dialog}" Width="830" Padding="20" KeyboardNavigation.TabNavigation="Cycle">
-          <DockPanel>
-            <StackPanel Width="235" Margin="0,0,22,0" DockPanel.Dock="Left">
-                <TextBlock Text="Добавить в один клик" Style="{StaticResource H2}" Margin="0,2,0,12"/>
-                <UniformGrid Columns="2">
-                    <Button x:Name="SitesTab" Content="Сайты" Padding="4,0" MinHeight="34" Click="CatalogTab" local:Glyph.Of="globe"/>
-                    <Button x:Name="AppsTab" Content="Программы" Margin="5,0,0,0" Padding="2,0" MinHeight="34" Click="CatalogTab" local:Glyph.Of="monitor"/>
-                </UniformGrid>
-                <Grid Margin="0,9,0,7">
-                  <TextBox x:Name="PresetSearch" TextChanged="CatalogSearch" Padding="32,0,8,0" FontSize="13" MinHeight="34" ToolTip="Поиск по названию или адресу"/>
-                  <local:Glyph Kind="search" Width="14" Height="14" HorizontalAlignment="Left" Margin="12,0,0,0" Foreground="{StaticResource Muted}"/>
-                </Grid>
-                <ScrollViewer Height="296" Style="{StaticResource Scroller}"><StackPanel x:Name="PresetItems" Margin="0,0,7,0"/></ScrollViewer>
-                <TextBlock x:Name="CatalogHint" Style="{StaticResource Note}" Margin="0,8,0,0"/>
-            </StackPanel>
-            <StackPanel>
-                <DockPanel><Button DockPanel.Dock="Right" local:Glyph.Of="x" Style="{StaticResource IconButton}" Click="CancelClick" ToolTip="Отмена"/><TextBlock Text="Новое правило" x:Name="EditTitle" Style="{StaticResource H2}"/></DockPanel>
+        <Border x:Name="RuleDialog" Style="{StaticResource Dialog}" Width="840" Padding="24,20" Margin="0,24" KeyboardNavigation.TabNavigation="Cycle">
+          <Grid>
+          <Grid x:Name="CatalogPanel">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <DockPanel><Button DockPanel.Dock="Right" local:Glyph.Of="x" Style="{StaticResource IconButton}" Click="CancelClick" ToolTip="Закрыть"/>
+              <TextBlock x:Name="CatalogTitle" Text="Что добавить?" FontFamily="{StaticResource Display}" FontSize="24" FontWeight="SemiBold"/></DockPanel>
+            <DockPanel Grid.Row="1" Margin="0,14,0,4">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="SitesTab" Content="Сайты" Margin="10,0,0,0" MinHeight="40" Click="CatalogTab" local:Glyph.Of="globe"/>
+                <Button x:Name="AppsTab" Content="Программы" Margin="6,0,0,0" MinHeight="40" Click="CatalogTab" local:Glyph.Of="monitor"/>
+              </StackPanel>
+              <Grid>
+                <TextBox x:Name="PresetSearch" TextChanged="CatalogSearch" PreviewKeyDown="CatalogKey" Padding="40,0,10,0" MinHeight="40"/>
+                <local:Glyph Kind="search" Width="17" Height="17" HorizontalAlignment="Left" Margin="14,0,0,0" Foreground="{StaticResource Muted}"/>
+                <TextBlock x:Name="PresetHint" Text="Название или адрес сайта" Margin="43,0,0,0" Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
+              </Grid>
+            </DockPanel>
+            <ScrollViewer x:Name="PresetScroll" Grid.Row="2" Style="{StaticResource Scroller}" Margin="0,0,-12,0"><StackPanel x:Name="PresetItems" Margin="0,0,12,8"/></ScrollViewer>
+            <DockPanel Grid.Row="3" Margin="0,14,0,0">
+              <Button x:Name="ManualButton" DockPanel.Dock="Right" Content="Вписать вручную" Click="ManualClick" MinHeight="40" local:Glyph.Of="edit"/>
+              <StackPanel x:Name="PresetModes" Orientation="Horizontal"><TextBlock Text="Режим" Foreground="{StaticResource Muted}" Margin="2,0,12,0"/><local:ModePicker x:Name="PresetMode"/></StackPanel>
+            </DockPanel>
+          </Grid>
+            <StackPanel x:Name="FormPanel" Visibility="Collapsed">
+                <DockPanel><Button DockPanel.Dock="Right" local:Glyph.Of="x" Style="{StaticResource IconButton}" Click="CancelClick" ToolTip="Отмена"/><TextBlock Text="Новое правило" x:Name="EditTitle" FontFamily="{StaticResource Display}" FontSize="24" FontWeight="SemiBold"/></DockPanel>
                 <TextBlock Text="Название" FontWeight="SemiBold" Margin="0,15,0,6"/>
-                <TextBox x:Name="EditName" TextChanged="CatalogSearch" MaxLength="48" MinHeight="34"/>
+                <TextBox x:Name="EditName" MaxLength="48" MinHeight="38"/>
                 <DockPanel Margin="0,13,0,6">
-                    <Button DockPanel.Dock="Right" Content="Выбрать .exe" Click="PickApp" Padding="10,0" MinHeight="28" local:Glyph.Of="folder"/>
+                    <Button DockPanel.Dock="Right" Content="Выбрать .exe" Click="PickApp" Padding="10,0" MinHeight="30" local:Glyph.Of="folder"/>
+                    <Button DockPanel.Dock="Right" Content="Из каталога" Click="CatalogClick" Margin="0,0,8,0" Padding="10,0" MinHeight="30" local:Glyph.Of="layers"/>
                     <TextBlock Text="Домены, IP и программы" FontWeight="SemiBold"/>
                 </DockPanel>
-                <TextBox x:Name="EditTargets" TextChanged="TargetsChanged" Padding="9,6" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" Height="74" MaxLength="16384" VerticalScrollBarVisibility="Auto"/>
+                <TextBox x:Name="EditTargets" TextChanged="TargetsChanged" Padding="9,6" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" Height="92" MaxLength="16384" VerticalScrollBarVisibility="Auto"/>
                 <TextBlock Style="{StaticResource Note}" Margin="0,6,0,12" Text="По одному в строке, например example.org или Discord.exe. Учитываются поддомены и все процессы с таким именем."/>
                 <local:ModePicker x:Name="EditMode" HorizontalAlignment="Left"/>
                 <StackPanel x:Name="ServerChoice">
@@ -358,7 +374,7 @@
                     </StackPanel>
                 </DockPanel>
             </StackPanel>
-          </DockPanel>
+          </Grid>
         </Border>
     </Border>
  </Grid>

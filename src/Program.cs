@@ -24,6 +24,7 @@ internal static class Program
             return 0;
         }
         var manager=new App();manager.InitializeComponent();
+        new SubscriptionStore().Adopt();
         var dialog=new SubscriptionWindow();
         var waiter=ThreadPool.RegisterWaitForSingleObject(show,(_,_)=>dialog.Dispatcher.BeginInvoke(()=>{
             if(dialog.WindowState==WindowState.Minimized)dialog.WindowState=WindowState.Normal;
@@ -39,17 +40,6 @@ internal static class Program
             return Session.Serve(args[1],pid).GetAwaiter().GetResult();
 
         if(args is ["--subscriptions"])return ShowSubscriptions();
-        if(args is ["--edge"])
-        {
-            try{return EdgeSites.Run();}
-            catch(Exception e)
-            {
-                MessageBox.Show(e is InvalidOperationException?Engines.Brief(e.Message):"Не удалось открыть отдельное окно. Проверь подписку.",
-                    "Moonlithe · Edge",MessageBoxButton.OK,MessageBoxImage.Warning);
-                return 1;
-            }
-        }
-
         // Explicit handover only. Wait for the user to exit the old UI. Never
         // kill a process, alter its settings, or start a second network worker.
         bool resume=args is ["--resume-after",_];
@@ -87,6 +77,7 @@ internal static class Program
             // The zapret release comes first: the names of its strategies are checked in the settings.
             var engines=new EngineStore();
             string? damaged=engines.UseInstalledZapret();
+            new SubscriptionStore().Adopt();
             var settings=Vault.ReadBeta(Vault.DefaultPath,Vault.StablePath);
             var main=new MainWindow(settings,store:engines);
             if(damaged!=null)main.SetNotice(damaged);

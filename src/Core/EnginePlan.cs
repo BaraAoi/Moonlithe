@@ -8,13 +8,13 @@ internal sealed record EnginePlan(Profile Tun, string[] NativeArgs, string? Stra
     internal bool Proxy => Tun.Uses(Route.Dpi);
     internal bool Tunnel => Proxy || Tun.Uses(Route.Vpn);
     internal string Label => string.Join(" + ",new[]{StrategyName,Proxy?"ByeDPI":null,
-        Tun.Uses(Route.Vpn)?Tun.Vless!=null?"VLESS":Tun.Vpn!=null?"WireGuard":"VPN заблокирован":null}.OfType<string>());
+        Tun.Uses(Route.Vpn)?Tun.Node!=null?Tun.Node.Protocol:Tun.Vpn!=null?"WireGuard":"VPN заблокирован":null}.OfType<string>());
 
     internal static EnginePlan Create(Profile source)
     {
         source.Validated();
         if(source.AlternateDpi || !source.Uses(Route.Dpi))return new(source,[]);
-        var tun=new Profile {Default=source.Default,Vpn=source.Vpn,Vless=source.Vless,Pins=source.Pins};
+        var tun=new Profile {Default=source.Default,Vpn=source.Vpn,Node=source.Node,Pins=source.Pins};
         var listed=new List<string>();
         bool voice=false;
         foreach(var r in source.Rules)
@@ -27,7 +27,7 @@ internal sealed record EnginePlan(Profile Tun, string[] NativeArgs, string? Stra
             voice|=discord;
             // A live selector can route the web part to winws2 and the
             // executable remainder to ByeDPI without splitting the rule.
-            if(source.Vless!=null && !discord && (r.Apps.Length>0 || r.Addresses.Length>0))
+            if(source.Node!=null && !discord && (r.Apps.Length>0 || r.Addresses.Length>0))
             {
                 tun.Rules.Add(r);continue;
             }

@@ -6,7 +6,7 @@ internal static partial class Tests
     {
         var board=new Switchboard();
         var nodes=Demo().Nodes;
-        var profile=new Profile{Vless=nodes[0],Rules=[Rule.Create("App","example.exe",Route.Vpn),Rule.Create("Web","example.org",Route.Vpn)]};
+        var profile=new Profile{Node=nodes[0],Rules=[Rule.Create("App","example.exe",Route.Vpn),Rule.Create("Web","example.org",Route.Vpn)]};
         profile.Rules[0].ServerId=Profile.NodeKey(nodes[1]);
         profile.ResolvePins(nodes);
         foreach(var n in nodes)profile.Pins[Profile.NodeKey(n)]=n;
@@ -44,10 +44,10 @@ internal static partial class Tests
         profile.Rules[0].Mode=Route.Vpn;await Apply();
         profile.Rules[1].Mode=Route.Direct;await Apply();
         profile.Rules[1].Mode=Route.Vpn;await Apply();
-        profile.Vless=nodes[1];await Apply();
+        profile.Node=nodes[1];await Apply();
         Check(!router.Exited,"app, domain, DPI profile and server changes keep sing-box alive");
         var current=Settings.Factory().Profile();
-        current.Vless=nodes[0];
+        current.Node=nodes[0];
         current.Rules.Last().Mode=Route.Vpn;
         var mixed=Rule.Create("Player","player.exe,player.example.org",Route.Vpn);
         current.Rules.Add(mixed);

@@ -8,7 +8,7 @@ public partial class MainWindow
     readonly SubscriptionStore subscriptions=new();
     readonly DispatcherTimer subscriptionTimer=new(){Interval=TimeSpan.FromMinutes(1)};
     readonly CancellationTokenSource lifetime=new();
-    Subscription? subscription;
+    internal Subscription? subscription;
     DateTimeOffset retryAfter;
     bool brokenSubscription,editingSubscription,updating;
     string? videoNode;
@@ -17,6 +17,7 @@ public partial class MainWindow
 
     void InitSubscriptions()
     {
+        Earth.Chosen+=_=>ManageSubscription(this,new());Earth.Opening+=()=>ManageSubscription(this,new());
         if(preview)return;
         LoadSubscription();
         subscriptionTimer.Tick+=async (_,_)=>await UpdateSubscription();
@@ -32,23 +33,40 @@ public partial class MainWindow
             && (old?.Active!=subscription?.Active || old?.Automatic!=subscription?.Automatic ||
                 JsonSerializer.Serialize(old?.Selected)!=JsonSerializer.Serialize(subscription?.Selected)))dirty=true;
     }
-    void ShowSubscription()
+    internal void ShowSubscription()
     {
         var s=subscription;
         bool pending=!preview && File.Exists(subscriptions.Pending);
-        SubscriptionButton.Content=s!=null?"Управлять":pending?"Проверить ссылку":"Добавить подписку";
-        SubscriptionTitle.Text=s==null?"Подписка VLESS":s.Title+"   ·   "+s.Choice;
-        SubscriptionInfo.Text=brokenSubscription?"Ошибка чтения подписки. Замени или удали её перед запуском VPN.":
+        Ui.Icon(ServerLink,"globe");ServerLink.ClearValue(System.Windows.Automation.AutomationProperties.NameProperty);
+        SubscriptionButton.Content=s!=null?"Выбрать страну":pending?"Проверить ссылку":"Добавить подписку";
+        // The server that is in use, or the chosen country while its ping is unknown.
+        int? node=s==null?null:!s.Automatic?s.Index:s.Best;
+        string place=s==null?"":node is int n?Countries.Of(s.Nodes[n]).Code:s.Area;
+        int? ms=node is int m?s!.Ping?.Ms[m]:null;
+        SubscriptionTitle.Visibility=ShowIf(s!=null);SubscriptionTitle.Text=s==null?"":s.Title+(s.Active?"":", выключена");
+        ServerFlag.Visibility=ShowIf(place!="");ServerFlag.Code=place;
+        ServerPlace.Text=brokenSubscription?"Подписка не читается":s==null?"Подключи VPN":place==""?"Самый быстрый":Countries.Get(place).Name;
+        ServerSpeed.Visibility=ShowIf(s!=null);
+        ServerSignal.Show(ms,ms==null);ServerTime.Text=ms!=null?ms+" мс":"Пинг не измерен";ServerTime.Foreground=Brush(Signal.Tone(ms));
+        ServerNode.Text=node is int x?(s!.Automatic?"Самый быстрый: ":"Выбран вручную: ")+s.Nodes[x].Caption:"";
+        SubscriptionInfo.Text=brokenSubscription?"Замени или удали подписку перед запуском VPN.":
             s==null?pending?"Ссылка сохранена на этом компьютере. Проверь её, чтобы загрузить список серверов.":
-            "Добавь HTTPS-ссылку от провайдера или файл VLESS. Выбери сервер вручную или включи автовыбор по пингу.":
-            (s.Active?"Выбрано для VPN":"Подписка выключена")+"   ·   "+s.Usage;
+            "Вставь ссылку от провайдера: подойдёт почти любая. Затем выбери страну или оставь самый быстрый сервер.":string.Join("\n",new[]{s.Traffic,s.Term}.Where(x=>x!=""));
         SubscriptionInfo.Foreground=Brush(brokenSubscription||s?.Expired==true?"Warn":"Muted");
+        Earth.Show(s==null?[]:SubscriptionWindow.Places(s,i=>s.Ping?.Ms[i],_=>s.Ping==null),place,place!="",IsLoaded && page==1);
         UseWireGuard.Visibility=ShowIf(settings.Server!=null && s?.Active==true);
         if(s?.Active==true)
         {
-            ServerLink.Content="VLESS   ·   "+(s.Automatic?s.Ping?.Best is int best?$"Авто  {s.Ping.Ms[best]} мс":"Автовыбор":"Серверы");
-            if(settings.Server==null)ServerInfo.Text="Для VPN выбрана подписка VLESS. При желании можно добавить свой сервер WireGuard.";
-            else ServerInfo.Text="Сохранён как запасной профиль. Для VPN выбрана подписка VLESS.";
+            // The flag of the server in use, or of the chosen country while its ping is unknown.
+            string code=!s.Automatic?Countries.Of(s.Selected).Code:s.Best is int best?Countries.Of(s.Nodes[best]).Code:s.Area;
+            var face=new System.Windows.Controls.DockPanel();
+            if(code!="")face.Children.Add(new Flag{Code=code,Width=20,Height=20,Margin=new Thickness(-3,0,9,0)});
+            face.Children.Add(new System.Windows.Controls.TextBlock{Text=s.Choice,FontSize=13,MaxWidth=330,TextTrimming=TextTrimming.CharacterEllipsis});
+            ServerLink.Content=face;
+            System.Windows.Automation.AutomationProperties.SetName(ServerLink,s.Choice);
+            Ui.Icon(ServerLink,code!=""?null:"globe");
+            if(settings.Server==null)ServerInfo.Text="Для VPN выбрана подписка. При желании можно добавить свой сервер.";
+            else ServerInfo.Text="Сохранён как запасной профиль. Для VPN выбрана подписка.";
         }
         else if(brokenSubscription)ServerLink.Content="Проверить подписку";
         else if(s!=null||pending)ServerLink.Content="Серверы VPN";
@@ -139,14 +157,14 @@ public partial class MainWindow
             if(plan.Default!=Route.Vpn && plan.Rules.All(r=>r.Mode!=Route.Vpn || r.ServerId!=""))
             {
                 s.EnsureCurrent();
-                plan.Vless=s.Selected;return true;
+                plan.Node=s.Selected;return true;
             }
-            if(!connect){plan.Vless=s.Selected;return true;}
+            if(!connect){plan.Node=s.Selected;return true;}
             Busy(true);
             // During an explicit upgrade keep the last working automatic server
             // on the same connection. Normal starts still check ping freshness.
             bool viaHapp=TunnelGuard.HappActive();
-            bool keep=(resume || session.Active) && s.Ping?.Best is int previous && previous==s.Index && s.Ping.ViaHapp==viaHapp && !s.Ping.Recheck;
+            bool keep=(resume || session.Active) && s.Best is int previous && previous==s.Index && s.Ping!.ViaHapp==viaHapp && !s.Ping.Recheck;
             if(!keep && s.NeedsPing(viaHapp))
             {
                 using var editor=new Mutex(true,SubscriptionStore.EditorLock,out bool first);
@@ -169,7 +187,7 @@ public partial class MainWindow
                 }
                 finally{if(first)editor.ReleaseMutex();}
             }
-            plan.Vless=s.Choose();
+            plan.Node=s.Choose();
             if(s.Automatic && PingTest.YouTubeRule(plan) is {} video)
             {
                 if(!keep || videoNode==null || !plan.Pins.ContainsKey(videoNode))
