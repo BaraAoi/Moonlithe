@@ -72,3 +72,31 @@ public sealed class ModePicker : Border
         Value=selected;Show(IsLoaded);
     }
 }
+
+// A row of a list: icon, name, one line about it, the mode. Rules and connections look the same.
+public sealed class RuleRow : Border
+{
+    internal readonly ModePicker Picker=new();
+    internal readonly TextBlock Title=new(){FontWeight=FontWeights.SemiBold,FontSize=14,TextTrimming=TextTrimming.CharacterEllipsis},
+        Note=new(){Margin=new Thickness(0,2,0,0),FontWeight=FontWeights.Normal,FontSize=12,TextTrimming=TextTrimming.CharacterEllipsis};
+    internal readonly Button Edit=new(){ToolTip="Изменить или удалить правило",Margin=new Thickness(9,0,1,0)},
+        Face=new(){Padding=new Thickness(7,0,8,0),Margin=new Thickness(0,4,8,4),HorizontalContentAlignment=HorizontalAlignment.Stretch};
+    internal event Action? Open;
+    // A line separates a row from the one above it.
+    internal bool First {set=>BorderThickness=new Thickness(0,value?0:1,0,0);}
+    internal RuleRow(string name,IEnumerable<string> targets)
+    {
+        object Find(string key)=>Application.Current.FindResource(key);
+        BorderBrush=(Brush)Find("Rim");Padding=new Thickness(2,0,2,0);First=false;
+        Edit.Style=(Style)Find("IconButton");Face.Style=(Style)Find("Ghost");Face.Foreground=(Brush)Find("Ink");Note.Foreground=(Brush)Find("Muted");
+        Title.Text=name;Ui.Icon(Edit,"edit");System.Windows.Automation.AutomationProperties.SetName(Edit,"Изменить "+name);
+        Edit.Click+=(_,_)=>Open?.Invoke();Face.Click+=(_,_)=>Open?.Invoke();
+        var icon=Brands.Tile(name,targets);icon.Margin=new Thickness(0,0,12,0);
+        var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};labels.Children.Add(Title);labels.Children.Add(Note);
+        var left=new DockPanel();left.Children.Add(icon);left.Children.Add(labels);Face.Content=left;
+        var dock=new DockPanel();
+        DockPanel.SetDock(Edit,Dock.Right);DockPanel.SetDock(Picker,Dock.Right);
+        dock.Children.Add(Edit);dock.Children.Add(Picker);dock.Children.Add(Face);
+        Child=dock;
+    }
+}

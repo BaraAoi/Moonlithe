@@ -24,7 +24,7 @@ public partial class MainWindow
         ZapretPanel.Accepted+=async ()=>await InstallZapret();
         TelegramPanel.Checked+=async ()=>await CheckTelegram(false);
         TelegramPanel.Accepted+=async ()=>await InstallTelegram();
-        ShowEngines();
+        ShowEngines();InitUpdate();
         if(preview)return;
         engines.Sweep();
         updateTimer.Tick+=async (_,_)=>await CheckUpdates();
@@ -95,7 +95,7 @@ public partial class MainWindow
         panel.Forget();
         if(result is var (r,a))found(r,a);
         else if(problem!=null)panel.Say(quiet?"Последняя проверка обновлений не удалась. "+problem:problem,quiet?"Muted":"Warn");
-        UpdateDot.Visibility=ShowIf(ZapretPanel.Found!=null || TelegramPanel.Found!=null && engines.Settings.Telegram.Ready);
+        ShowUpdates();
         ShowTelegram();
         return result!=null;
     }
@@ -120,6 +120,7 @@ public partial class MainWindow
         bool Idle(EnginePanel panel,EngineState state,ReleaseLink source)=>panel.Found==null && !panel.Working && panel.Link.Text==Or(state.Link,source.ToString());
         bool done=!Idle(ZapretPanel,s.Zapret,EngineStore.ZapretSource) || await CheckZapret(true);
         if(s.Telegram.Ready && Idle(TelegramPanel,s.Telegram,EngineStore.TelegramSource))done&=await CheckTelegram(true);
+        if(AppPanel.Found==null && !AppPanel.Working)done&=await CheckApp(true);
         // Without an answer the next attempt is in half an hour.
         if(done && !lifetime.IsCancellationRequested){s.Checked=DateTimeOffset.UtcNow;SaveEngines();}
     }
@@ -189,7 +190,7 @@ public partial class MainWindow
             Vault.Save(settings,Vault.DefaultPath);
             ZapretPanel.Forget();
             ZapretPanel.Say(done+(lost?" Стратегий, которых в ней нет, больше нет и в правилах: там снова автовыбор.":""),"Mint");
-            UpdateDot.Visibility=ShowIf(TelegramPanel.Found!=null && engines.Settings.Telegram.Ready);
+            ShowUpdates();
         }
         catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException){ZapretPanel.Say(Engines.Brief(e.Message),"Warn");}
         finally{Busy(false);}
@@ -210,7 +211,7 @@ public partial class MainWindow
             await engines.FetchTelegram(release,asset,telegram.Stop,bar.Report,token);
             TelegramPanel.End();TelegramPanel.Forget();
             TelegramPanel.Say($"Версия {release.Tag} установлена. SHA-256 совпал с релизом.","Mint");
-            UpdateDot.Visibility=ShowIf(ZapretPanel.Found!=null);
+            ShowUpdates();
         }
         catch(OperationCanceledException){TelegramPanel.End();Restore(TelegramPanel,release,asset,"Загрузка отменена.");return;}
         catch(Exception e) when(e is InvalidDataException or IOException or UnauthorizedAccessException)

@@ -104,7 +104,22 @@ internal static partial class Tests
         var timer=Stopwatch.StartNew();
         var test=new PingTest(Engines.FreePort());
         using var core=await Engines.StartCore(nodes,relay=>test.Configuration(nodes,relay:relay));
-        Check(!core.Exited,$"1024 servers are ready for the ping test in {timer.ElapsedMilliseconds} ms, {core.Process.WorkingSet64/1048576} MB");
+        // Only the greeting of SOCKS, so nothing leaves this computer: every server has its own name on the test port.
+        var config=JsonDocument.Parse(test.Configuration(nodes)).RootElement.GetProperty("inbounds")[0];
+        var users=config.GetProperty("users").EnumerateArray().Select(u=>(Name:u.GetProperty("username").GetString()!,Password:u.GetProperty("password").GetString()!)).ToArray();
+        async Task<bool> Greeted(string name,string password)
+        {
+            using var socket=new System.Net.Sockets.TcpClient();await socket.ConnectAsync(System.Net.IPAddress.Loopback,config.GetProperty("listen_port").GetInt32());
+            var stream=socket.GetStream();byte[] answer=new byte[2],a=System.Text.Encoding.ASCII.GetBytes(name),b=System.Text.Encoding.ASCII.GetBytes(password);
+            await stream.WriteAsync(new byte[]{5,1,2});await stream.ReadExactlyAsync(answer);
+            if(answer[1]!=2)return false;
+            await stream.WriteAsync((byte[])[1,(byte)a.Length,..a,(byte)b.Length,..b]);
+            return await stream.ReadAtLeastAsync(answer,2,false)==2 && answer[1]==0;
+        }
+        bool all=users.Length==1024 && users.Select(u=>u.Name).Distinct().Count()==1024;
+        foreach(int i in new[]{0,1,255,256,511,1023})all&=await Greeted(users[i].Name,users[i].Password);
+        Check(all && !await Greeted(users[0].Name,"wrong") && !await Greeted("probe-1024",users[0].Password) && !core.Exited,
+            $"1024 servers are ready for the ping test in {timer.ElapsedMilliseconds} ms, {core.Process.WorkingSet64/1048576} MB, and only for this test");
     }
 
     static void SeveralRender(Action<string,int,int> snap,Action<FrameworkElement> use,Action<FrameworkElement?> press)

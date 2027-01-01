@@ -38,6 +38,16 @@ internal static partial class Tests
             else if(args.Contains("--alt7-parse")) Alt7Parse().GetAwaiter().GetResult();
             else if(args.Contains("--render"))Render("main","countries","marks");
             else if(args.Contains("--many"))ManyServers().GetAwaiter().GetResult();
+            else if(args.Contains("--watch")){FailoverRules();LiveQueries();}
+            else if(args.Contains("--worker"))WorkerRecovery().GetAwaiter().GetResult();
+            else if(args.Contains("--faults"))WorkerFaults().GetAwaiter().GetResult();
+            else if(args.Contains("--crashes"))WorkerCrashes().GetAwaiter().GetResult();
+            else if(args.Contains("--lost"))WindowLost();
+            else if(args.Contains("--render-watch"))RenderWatch();
+            else if(args.Contains("--failover"))WindowFailover();
+            else if(args.Contains("--update"))Updating().GetAwaiter().GetResult();
+            else if(args.Contains("--codes"))Codes();
+            else if(args.Contains("--render-order"))OrderRender();
             // The same in parts that can run side by side.
             else if(args.Contains("--render-main"))Render("main");
             else if(args.Contains("--render-countries"))Render("countries");
@@ -153,6 +163,7 @@ internal static partial class Tests
             var loaded=Appearance.Read(file);
             Check(loaded.Media!=null && loaded.Right && loaded.X==27,"image and layout round trip");
             loaded.Media?.Dispose();
+            Directory.Delete(engines,true);
             var gif=Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEABQAAAAsAAAAAAEAAQAAAgJMAQA7");
             using(var media=new BannerMedia(gif)){
                 Check(media.Animated && media.Delay==100,"GIF starts at frame zero");
@@ -195,7 +206,7 @@ internal static partial class Tests
             FindButton(w.GlobalMode,Ui.Label(Route.Vpn))!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             double Top(){root.Measure(new(1086,792));root.Arrange(new Rect(0,0,1086,792));root.UpdateLayout();return w.GlobalMode.TranslatePoint(new System.Windows.Point(),root).Y;}
             double Side()=>w.Rows.ActualWidth;
-            double told=Top(),wide=Side();Check(w.Notice.IsVisible || w.Notice.Visibility==Visibility.Visible,"warning without a server");
+            double told=Top(),wide=Side();Check(w.Notice.Visibility==Visibility.Visible && w.NoticeText.Text.Contains("Сервер не добавлен") && w.NoticeText.Text.Contains("заблокированы"),"warning without a server");
             Check(Side()==wide,"a scrollbar does not change the width");
             Snap("notice");
             FindButton(w.GlobalMode,Ui.Label(Route.Direct))!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -284,9 +295,9 @@ internal static partial class Tests
             editor.Filter.Text="grpc";
             Check(editor.ServerList.Keys.SequenceEqual(new[]{"6"}) && editor.CountryList.Keys.SequenceEqual(new[]{"FI"}),"gRPC filter");
             editor.Filter.Text="германия";
-            Check(editor.ServerList.Keys.Count==2 && editor.CountryList.Keys.SequenceEqual(new[]{"DE"}),"country search");
+            Check(editor.ServerList.Keys.Count==2 && editor.CountryList.Keys.SequenceEqual(new[]{"DE"}) && editor.Lists.Visibility==Visibility.Visible && editor.Nothing.Visibility!=Visibility.Visible,"country search");
             editor.Filter.Text="нет такого";
-            Check(editor.Nothing.IsVisible==editor.Lists.IsVisible || editor.Lists.Visibility!=Visibility.Visible,"nothing found");
+            Check(editor.Nothing.Visibility==Visibility.Visible && editor.Lists.Visibility!=Visibility.Visible && editor.ServerList.Keys.Count==0,"nothing found");
             editor.Filter.Clear();
             Press(editor.CountryList.Item("BG"));
             Check(editor.PlaceText.Text=="Болгария" && editor.BigTime.Text=="Нет ответа","a country without answers");

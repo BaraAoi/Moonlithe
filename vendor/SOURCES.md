@@ -20,7 +20,7 @@ Moonlithe runs the selected upstream programs as separate processes. The release
   - Copilot from [MingCute](https://github.com/Richard9394/MingCute), Xbox from [Remix Icon](https://github.com/cyberalien/RemixIcon), Hulu from [Material Design Icons](https://github.com/Templarian/MaterialDesign), all Apache 2.0. Minecraft from [File Icons](https://github.com/file-icons/icons), ISC.
   - Amazon and Nintendo from [CoreUI Brands](https://github.com/coreui/coreui-icons), Сбер from [Cryptocurrency Icons](https://github.com/atomiclabs/cryptocurrency-icons), all CC0 1.0. Яндекс from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Yandex_icon.svg), a simple shape in the public domain.
   - The shapes are rewritten as WPF paths. Some are cut to the sign without the word, and the colours are set for small tiles.
-- **[circle-flags 2.8.3](https://github.com/HatScripts/circle-flags/tree/v2.8.3)**, copyright 2026 HatScripts, [MIT](maps.LICENSE). src/Flags.txt has the shapes of 121 of its flags, rewritten as WPF paths.
+- **[circle-flags 2.8.3](https://github.com/HatScripts/circle-flags/tree/v2.8.3)**, copyright 2026 HatScripts, [MIT](maps.LICENSE). src/Flags.txt has the shapes of 135 of its flags, rewritten as WPF paths.
 - **[world-atlas 2.0.2](https://github.com/topojson/world-atlas/tree/v2.0.2)**, copyright 2013–2019 Michael Bostock, [ISC](maps.LICENSE), made from [Natural Earth](https://www.naturalearthdata.com/) (public domain). src/World.bin is its map of countries at 1:50,000,000, drawn with a step of a quarter of a degree. The map helps to choose a server and does not express an opinion on borders.
 
 ## Downloaded by the user
@@ -33,3 +33,4 @@ These files are not part of the release. **Движки** downloads them after a
 The Windows build script pins upstream ZIPs and runtime files by SHA-256. Moonlithe is an independent desktop client.
 
 - **[Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50)**. The application uses the managed Core library and Windows x64 loader. The binary distribution includes the SDK license and third-party notices under engine/WebView2.LICENSE and engine/WebView2.NOTICE.
+- **[ZXing.Net 0.16.11](https://www.nuget.org/packages/ZXing.Net/0.16.11)**, by Michael Jahn, a port of [ZXing](https://github.com/zxing/zxing), [Apache 2.0](zxing.LICENSE). [Source](https://github.com/micjahn/ZXing.Net). The unmodified zxing.dll finds QR codes in pictures and on the screen. It has no other dependencies.

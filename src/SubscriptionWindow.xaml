@@ -25,6 +25,9 @@
     <Grid x:Name="Stage" Grid.Row="1" Height="242">
      <StackPanel x:Name="Head" Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="0,6,0,0" Background="Transparent">
       <TextBlock x:Name="TitleText" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Ink}" MaxWidth="210" TextTrimming="CharacterEllipsis"/>
+      <TextBox x:Name="NameBox" Width="210" MinHeight="0" Height="30" Margin="-9,-6,0,-6" Padding="8,0" FontSize="14" FontWeight="SemiBold" MaxLength="80" Visibility="Collapsed"
+       KeyDown="NameKey" LostKeyboardFocus="NameDone" AutomationProperties.Name="Название подписки"/>
+      <Button x:Name="NameButton" Style="{StaticResource IconButton}" local:Glyph.Of="edit" Width="28" Height="28" Margin="4,-5,-6,-5" Click="NameClick" ToolTip="Переименовать подписку"/>
       <TextBlock x:Name="TitleInfo" FontSize="13" Foreground="{StaticResource Muted}" Margin="12,1,0,0"/>
      </StackPanel>
      <StackPanel x:Name="Now" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="0,48,0,0" IsHitTestVisible="False">
@@ -76,7 +79,8 @@
         </StackPanel>
        </DockPanel>
        <DockPanel>
-        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Из файла" Click="FromFile" local:Glyph.Of="folder"/>
+        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Из файла" Click="FromFile" local:Glyph.Of="folder" ToolTip="Файл с подпиской, конфигурация WireGuard или картинка с QR-кодом"/>
+        <Button DockPanel.Dock="Right" Margin="8,0,0,0" x:Name="ScreenButton" Content="QR с экрана" Click="FromScreen" local:Glyph.Of="qr" ToolTip="Найти QR-код подписки или сервера на открытых экранах. Снимок не сохраняется."/>
         <Button DockPanel.Dock="Right" Margin="8,0,0,0" x:Name="ImportButton" Content="Добавить" Click="ImportClick" local:Glyph.Of="plus"/>
         <Border CornerRadius="10" BorderThickness="1" BorderBrush="{StaticResource Edge}" Background="{StaticResource Well}" Padding="11,0">
          <Grid>
@@ -97,7 +101,8 @@
      </Border>
      <!-- Only with several subscriptions: which of them is shown below. -->
      <ScrollViewer x:Name="TabScroll" Grid.Row="1" Style="{StaticResource Scroller}" MaxHeight="104" Margin="0,0,0,12">
-      <local:GlideList x:Name="Tabs" TileWidth="180" RowHeight="48" Gap="8"/>
+      <local:GlideList x:Name="Tabs" TileWidth="180" RowHeight="48" Gap="8" Background="Transparent" PreviewMouseLeftButtonDown="TabDown" PreviewMouseMove="TabMove"
+       PreviewMouseLeftButtonUp="TabUp" LostMouseCapture="TabLost" PreviewKeyDown="TabKey"/>
      </ScrollViewer>
      <DockPanel x:Name="Toolbar" Grid.Row="2" Height="36" Margin="0,0,0,12">
       <Button DockPanel.Dock="Right" x:Name="Remove" Style="{StaticResource IconButton}" local:Glyph.Of="trash" Margin="6,0,0,0" Click="RemoveClick" ToolTip="Удалить подписку"/>

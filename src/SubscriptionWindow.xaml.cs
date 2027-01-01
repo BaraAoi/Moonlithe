@@ -115,11 +115,12 @@ public partial class SubscriptionWindow : Window
         DrawTabs();
         if(s==null)
         {
-            TitleText.Text="";TitleInfo.Text="";Nothing.Visibility=Visibility.Collapsed;
+            TitleText.Text="";TitleInfo.Text="";NameButton.Visibility=Visibility.Collapsed;Nothing.Visibility=Visibility.Collapsed;
             DrawHero(IsLoaded);
             return;
         }
         TitleText.Text=about?.Title??s.Title;
+        NameButton.Visibility=ShowIf(about!=null && NameBox.Visibility!=Visibility.Visible);
         TitleInfo.Text=Ui.Count(about is Part {Count:var own}?own:s.Nodes.Count,"сервер","сервера","серверов")+(about!=null?$", обновлено {about.Updated.ToLocalTime():dd.MM в HH:mm}":"");
         Head.ToolTip=about==null?null:(about.DeviceLimit?"Лимит устройств включён":about.Source!=null?"Лимит устройств неизвестен":"Из файла или ключа")+
             (about.SendDeviceId?"\nHWID передаётся":about.Source!=null?"\nБез HWID":"");
@@ -154,20 +155,21 @@ public partial class SubscriptionWindow : Window
         TabScroll.Visibility=ShowIf(s?.Parts!=null && (import==Import.None || Stage.Height>200));
         if(s?.Parts is not {} parts){tabTiles.Clear();Tabs.Show([],null);return;}
         var tiles=new List<(string,FrameworkElement)>();
-        for(int i=-1;i<parts.Count;i++)
+        foreach(int part in (moved??Enumerable.Range(0,parts.Count)).Prepend(-1))
         {
-            int part=i;
-            if(!tabTiles.TryGetValue(i.ToString(),out var tile))
+            if(!tabTiles.TryGetValue(part.ToString(),out var tile))
             {
-                tabTiles[i.ToString()]=tile=new PlaceTile(null,false);
-                tile.Click+=(_,_)=>PickTab(part);
+                var made=tabTiles[part.ToString()]=tile=new PlaceTile(null,false);
+                // The number of a tile changes together with its place.
+                tile.Click+=(_,_)=>{if(tabTiles.FirstOrDefault(x=>x.Value==made).Key is string key)PickTab(int.Parse(key));};
             }
             var nodes=Enumerable.Range(0,s.Nodes.Count).Where(n=>part<0 || s.PartOf(n)==part).ToArray();
             int? best=Best(nodes);
             bool over=part>=0 && parts[part].Expired;
             tile.Show(part<0?"Все подписки":parts[part].Title,over?"Срок истёк":Ui.Count(nodes.Length,"сервер","сервера","серверов"),
                 best is int b?Ms(b):null,over||nodes.Any(Waiting),over?"Серверы этой подписки не участвуют в автовыборе. Обнови её или замени ссылку.":"");
-            tiles.Add((i.ToString(),tile));
+            if(part>=0)tile.ToolTip??="Перетащи, чтобы изменить порядок. С клавиатуры: Alt и стрелки.";
+            tiles.Add((part.ToString(),tile));
         }
         Tabs.MaxColumns=Math.Clamp(tiles.Count,2,4);
         Tabs.Show(tiles,tab.ToString());
@@ -175,6 +177,7 @@ public partial class SubscriptionWindow : Window
     void PickTab(int part)
     {
         if(blocked||tab==part)return;
+        CloseName();
         tab=part;import=Import.None;Input.Clear();SendId.IsChecked=false;
         view=Home()??"";
         Draw();
@@ -372,7 +375,7 @@ public partial class SubscriptionWindow : Window
         {
             blocked=!free && !open;
             Controls.IsEnabled=Lists.IsEnabled=Tabs.IsEnabled=free||open;
-            Update.IsEnabled=More.IsEnabled=Replace.IsEnabled=Remove.IsEnabled=ImportPanel.IsEnabled=Test.IsEnabled=free;
+            Update.IsEnabled=More.IsEnabled=Replace.IsEnabled=Remove.IsEnabled=NameButton.IsEnabled=ImportPanel.IsEnabled=Test.IsEnabled=free;
             PingButton.IsEnabled=free||open;
         }
         Lock(false);
@@ -470,10 +473,12 @@ public partial class SubscriptionWindow : Window
 
     async void FromFile(object sender,RoutedEventArgs e)
     {
-        var dlg=new OpenFileDialog{Title="Добавить подписку",Filter="Подписка|*.txt;*.json;*.yaml;*.yml;*.conf|Все файлы|*.*"};
+        var dlg=new OpenFileDialog{Title="Добавить подписку",Filter="Подписка или QR-код|*.txt;*.json;*.yaml;*.yml;*.conf;*.png;*.jpg;*.jpeg;*.bmp;*.gif|Все файлы|*.*"};
         if(dlg.ShowDialog(this)!=true)return;
         var before=current;
         await Work("Проверяю файл…",async ct=>{
+            if(Path.GetExtension(dlg.FileName).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif")
+            {await AddCode(await Task.Run(()=>QrCode.ReadPicture(dlg.FileName),ct),"на картинке",ct);return;}
             if(new FileInfo(dlg.FileName).Length>SubscriptionParser.MaxBytes)
                 throw new InvalidDataException("Предел размера файла — 2 МБ.");
             var text=await File.ReadAllTextAsync(dlg.FileName,new UTF8Encoding(false,true),ct);
@@ -625,7 +630,8 @@ public partial class SubscriptionWindow : Window
     void DoneClick(object sender,RoutedEventArgs e)=>Close();
     void HandleKey(object sender,KeyEventArgs e)
     {
-        if(e.Key==Key.Escape){if(Map.IsOpen)OpenMap(false);else if(pingCancel!=null)pingCancel.Cancel();else Close();}
+        if(NameBox.IsKeyboardFocused)return;
+        if(e.Key==Key.Escape){if(moved!=null)Release(false);else if(Map.IsOpen)OpenMap(false);else if(pingCancel!=null)pingCancel.Cancel();else Close();}
         if(Map.IsOpen && e.Key is Key.OemPlus or Key.Add)Map.Zoom(1.5,true);
         if(Map.IsOpen && e.Key is Key.OemMinus or Key.Subtract)Map.Zoom(1/1.5,true);
         if(e.Key==Key.Enter && Input.IsKeyboardFocused && !working)ImportClick(this,e);

@@ -43,8 +43,10 @@ internal static class SubscriptionParser
         if(app=="vpn")return Amnezia(rest);
         if(Schemes.Contains(app) || IsProxy(text))return text;
         var query=Regex.Match(rest,@"[?&]url=(?<url>[^&#]+)");
-        string inner=query.Success?Uri.UnescapeDataString(query.Groups["url"].Value):
-            Uri.UnescapeDataString(Regex.Replace(rest,@"\A(?:add|import|install-config|install-sub|import-remote-profile|import-sub)/","",RegexOptions.IgnoreCase));
+        string inner=query.Success?query.Groups["url"].Value:
+            Regex.Replace(rest,@"\A(?:add|import|install-config|install-sub|import-remote-profile|import-sub)/","",RegexOptions.IgnoreCase);
+        // An address that is not encoded as a whole keeps its own %2B and %26.
+        if(!inner.Contains("://"))inner=Uri.UnescapeDataString(inner);
         if(IsLink(inner))return inner;
         try{inner=Decode(inner.Split('#','?')[0]).Trim();}catch(InvalidDataException){return text;}
         return IsLink(inner) || inner.Contains("://")?inner:text;

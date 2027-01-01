@@ -78,7 +78,7 @@ public partial class MainWindow
         Landscape.Configure(a);
         if(!Landscape.Active)Connect.SetResourceReference(BackgroundProperty,"Solid");
         foreach(var row in rows)row.Note.Visibility=ShowIf(a.Details);
-        foreach(var line in Rows.Children.OfType<Border>())line.Height=a.Row;
+        foreach(var line in Rows.Children.OfType<RuleRow>().Concat(Links.Children.OfType<RuleRow>()))line.Height=a.Row;
         layout=a;
     }
     Appearance layout=new();

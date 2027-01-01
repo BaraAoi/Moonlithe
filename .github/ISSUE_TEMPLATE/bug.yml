@@ -1,0 +1,53 @@
+name: Ошибка
+description: Что-то работает не так
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Не вставляйте ссылку на подписку, ключи и файлы `.conf`.** По ним чужой человек получит ваш VPN. Проверьте и снимки экрана.
+  - type: input
+    id: version
+    attributes:
+      label: Версия Moonlithe
+      description: Номер написан в разделе «Движки», карточка «Moonlithe».
+      placeholder: 0.5.3-beta.1
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Версия Windows
+      placeholder: Windows 11 25H2
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Что вы делали
+      placeholder: |
+        1. Выбрал для Discord режим VPN
+        2. Нажал «Включить»
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Что произошло и чего вы ждали
+      description: Текст ошибки лучше скопировать целиком.
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Какого режима это касается
+      options:
+        - Анти-DPI
+        - VPN
+        - Оба
+        - Дело не в режиме
+  - type: input
+    id: other
+    attributes:
+      label: Другие программы для сети
+      description: Happ, zapret, другой VPN, антивирус.

@@ -155,11 +155,11 @@ internal sealed class EngineStore
     }
 
     // Windows or an antivirus can hold a program for a moment after it has closed.
-    internal static async Task Patiently(Action work)
+    internal static async Task Patiently(Action work,int tries=20)
     {
         for(int i=0;;i++)
             try{work();return;}
-            catch(Exception e) when(i<20 && (e is IOException or UnauthorizedAccessException)){await Task.Delay(250);}
+            catch(Exception e) when(i<tries && (e is IOException or UnauthorizedAccessException)){await Task.Delay(250);}
     }
 
     // The new file is complete and verified before the running proxy is stopped.

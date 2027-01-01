@@ -18,7 +18,7 @@ internal static partial class Tests
     static string PublicFixture()=>Key().TrimEnd('=').Replace('+','-').Replace('/','_');
     static string SampleUri(string name="Швеция",string host="one.example.org",string? key=null)
         =>$"vless://{Guid.NewGuid():D}@{host}:443?encryption=none&flow=xtls-rprx-vision&security=reality&type=tcp&fp=chrome&sni=test.example.org&pbk={key??PublicFixture()}&sid=1234#{Uri.EscapeDataString(name)}";
-    static string Tls(string name="Франция")=>$"vless://{Guid.NewGuid():D}@two.example.org:443?security=tls&sni=test.example.org#{Uri.EscapeDataString(name)}";
+    static string Tls(string name="Франция",string host="two.example.org")=>$"vless://{Guid.NewGuid():D}@{host}:443?security=tls&sni=test.example.org#{Uri.EscapeDataString(name)}";
     static string Grpc()=>Tls("Финляндия").Replace("security=tls","security=tls&type=grpc&fp=firefox&encryption=none&mode=gun&serviceName=TestService&alpn=h2");
     static Subscription Demo()
     {
@@ -46,6 +46,8 @@ internal static partial class Tests
         PingPolicy();
         Formats();
         SeveralSubscriptions();
+        BlindChecks();
+        Edges();
         string v=SampleUri(),tls=Tls();
         var parsed=SubscriptionParser.Parse("\ufeff"+v+"\n"+tls);
         var node=parsed.Selected;
@@ -121,6 +123,8 @@ internal static partial class Tests
         Check(plan.Native && plan.Tunnel && plan.Tun.Node==node && plan.Label.Contains("VLESS"),"combine ALT7 and selected server");
         string config=Routing.Build(plan.Tun,0);
         Check(config.Contains("\"type\":\"vless\"") && config.Contains("\"detour\":\"vpn\"") && config.Contains("\"packet_encoding\":\"xudp\""),"VLESS routing, XUDP and DNS detour");
+        foreach(string net in new[]{"tcp","udp"})
+            Check(BlindRoutes.WayOf(p,new("some.domain.org",BlindRoutes.Outside,BlindRoutes.OtherExe,net))=="vpn "+node.Host && BlindRoutes.WayOf(p,new("","192.168.1.1","",net))=="direct","the common mode leads to the chosen server, the home network stays direct: "+net);
         p.Vpn=VpnConfig.Parse(Config(Key(),Key()));
         Throws(()=>p.Validated(),"WireGuard and VLESS cannot both be active");
         Check(!Engines.Brief(previous.Source+" "+v+" "+node.Uuid).Contains("token-for-test") &&

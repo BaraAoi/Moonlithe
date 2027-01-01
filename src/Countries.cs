@@ -23,6 +23,8 @@ internal static partial class Countries
     static readonly (Regex Word,Country Country)[] Words=All.SelectMany(x=>x.Words.Select(w=>(Word:w,x.Country)))
         .OrderByDescending(x=>x.Word.Length).Select(x=>(new Regex(@"(?<!\p{L})"+Regex.Escape(x.Word)+@"(?!\p{L})",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant),x.Country)).ToArray();
     static readonly Dictionary<string,Country> Cache=[];
+    // LA-1 is Los Angeles more often than Laos. For these only the flag and the name count.
+    static readonly HashSet<string> Doubtful=["LA","PS","IM","SO","KY","BS","GL"];
 
     internal static Country Get(string code)=>ByCode.GetValueOrDefault(code)??Unknown;
     internal static Country Of(VpnNode node)=>Of(node.Name);
@@ -43,7 +45,7 @@ internal static partial class Countries
         foreach(var (word,country) in Words)if(word.IsMatch(name))return country;
         // DE-1, [NL], us02. Lower case only with a number: «in», «it» and «no» are words too.
         foreach(Match code in Regex.Matches(name,@"(?<![\p{L}\p{N}])(?:([A-Z]{2})(?![\p{L}])|([a-z]{2})(?=[-_]?\d))"))
-            if(Get(code.Value.ToUpperInvariant() is "UK"?"GB":code.Value.ToUpperInvariant()) is var country && country!=Unknown)return country;
+            if(code.Value.ToUpperInvariant() is var two && !Doubtful.Contains(two) && Get(two is "UK"?"GB":two) is var country && country!=Unknown)return country;
         return Unknown;
     }
 

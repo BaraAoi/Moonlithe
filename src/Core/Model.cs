@@ -81,14 +81,25 @@ public sealed class Rule
         return domain;
     }
 
+    // The tunnel lets them pass directly whatever the rules say.
+    static readonly string[] Own=["ciadpi.exe","sing-box.exe","winws2.exe","xray.exe"];
+    // Earlier versions accepted xray.exe. One such rule must not make the whole file of settings unreadable.
+    internal bool DropOwn()
+    {
+        if(Apps==null || !Apps.Contains("xray.exe",StringComparer.OrdinalIgnoreCase))return true;
+        Apps=Apps.Where(a=>!Own.Contains(a,StringComparer.OrdinalIgnoreCase)).ToArray();
+        return Targets().Any();
+    }
+
     public static string NormalizeApp(string value)
     {
         string file = value.Trim().Trim('"');
         if (file.Contains('\\') && Path.IsPathFullyQualified(file)) file = Path.GetFileName(file);
-        if (!Regex.IsMatch(file, @"^[\p{L}\p{N}_+()\- .]{1,120}\.exe$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+        // What Windows allows in a name, except the separators of the list of targets.
+        if (!Regex.IsMatch(file, @"\A[^\\/:*?""<>|,;\p{C}]{1,120}\.exe\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             || file.StartsWith('.') || file.StartsWith(' '))
             throw new InvalidDataException("Проверь имя приложения, например Discord.exe.");
-        if (new[]{"ciadpi.exe","sing-box.exe","winws2.exe"}.Contains(file,StringComparer.OrdinalIgnoreCase))
+        if (Own.Contains(file,StringComparer.OrdinalIgnoreCase))
             throw new InvalidDataException("Сетевые компоненты Moonlithe всегда подключаются напрямую.");
         return file;
     }
@@ -107,6 +118,10 @@ public sealed class Settings
     public bool OriginalZapret {get;set;}
     public string DpiStrategy {get;set;} = Strategies.Auto;
     public bool VoiceStun {get;set;} = true;
+    // Nothing goes past the VPN rules while the core is down.
+    public bool LeakGuard {get;set;}
+    // Take another server when the automatic one stops answering.
+    public bool Failover {get;set;} = true;
 
     const string OldYouTube="youtube.com,youtu.be,googlevideo.com,ytimg.com,youtube-nocookie.com,youtubei.googleapis.com,yt3.ggpht.com,yt3.googleusercontent.com";
     const string OldDiscord="Discord.exe,discord.com,discord.gg,discordapp.com,discordapp.net,discord.media,discordcdn.com,discordstatus.com";
@@ -150,7 +165,7 @@ public sealed class Settings
 
     public Profile Profile(bool includeKeys = true) => new Profile {
         Default = Default, Rules = Rules.ToList(), AlternateDpi = AlternateDpi,
-        DpiStrategy=DpiStrategy, VoiceStun=VoiceStun, OriginalZapret=OriginalZapret,
+        DpiStrategy=DpiStrategy, VoiceStun=VoiceStun, OriginalZapret=OriginalZapret, LeakGuard=LeakGuard,
         Vpn = includeKeys && Server is not null ? Vault.Open(Server) : null
     }.Validated();
 }
@@ -158,6 +173,7 @@ public sealed class Settings
 public sealed class Profile
 {
     public bool OriginalZapret {get;set;}
+    public bool LeakGuard {get;set;}
     internal const int MaxPins=256;
     public Dictionary<string,VpnNode> Pins {get;set;}=new();
     internal static string NodeKey(VpnNode node)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(node.SelectionKey)));
@@ -178,6 +194,7 @@ public sealed class Profile
     public bool AlternateDpi { get; set; }
     public VpnConfig? Vpn { get; set; }
     public VpnNode? Node {get;set;}
+    internal Profile Copy()=>JsonSerializer.Deserialize<Profile>(JsonSerializer.Serialize(this))!;
     public bool Uses(Route mode) => Default==mode || Rules.Any(x => x.Mode==mode);
     public Profile Validated()
     {
@@ -211,19 +228,24 @@ public sealed class Profile
         .SelectMany(r => r.Domains.Select(d => (Domain:d,Rule:r))).OrderByDescending(x=>x.Domain.Length);
     public (Route Mode,string Match) Preview(string host, string process)
     {
+        var (mode,match,_)=Decide(host,process);return (mode,match);
+    }
+    // The rule is null for the local network and for the common mode.
+    internal (Route Mode,string Match,Rule? Rule) Decide(string host,string process)
+    {
         var domain = string.IsNullOrWhiteSpace(host) ? "" : Rule.NormalizeHost(host);
         if (domain == "" && string.IsNullOrWhiteSpace(process)) throw new InvalidDataException("Для проверки введи домен или имя программы.");
-        if (IPAddress.TryParse(domain,out var ip) && IsLocal(ip)) return (Route.Direct,"Локальная сеть");
+        if (IPAddress.TryParse(domain,out var ip) && IsLocal(ip)) return (Route.Direct,"Локальная сеть",null);
         foreach(var item in Domains())
             if (domain==item.Domain || domain.EndsWith("."+item.Domain, StringComparison.OrdinalIgnoreCase))
-                return (item.Rule.Mode, item.Rule.Name+" · "+item.Domain);
-        foreach(var r in Rules) if (r.Addresses.Contains(domain)) return (r.Mode,r.Name+" · IP");
+                return (item.Rule.Mode, item.Rule.Name+" · "+item.Domain,item.Rule);
+        foreach(var r in Rules) if (r.Addresses.Contains(domain)) return (r.Mode,r.Name+" · IP",r);
         if (!string.IsNullOrWhiteSpace(process))
         {
             var name = Rule.NormalizeApp(process);
-            foreach(var r in Rules) if (r.Apps.Contains(name,StringComparer.OrdinalIgnoreCase)) return (r.Mode,r.Name+" · "+name);
+            foreach(var r in Rules) if (r.Apps.Contains(name,StringComparer.OrdinalIgnoreCase)) return (r.Mode,r.Name+" · "+name,r);
         }
-        return (Default,"Все остальные подключения");
+        return (Default,"Все остальные подключения",null);
     }
 
     internal static bool IsLocal(IPAddress address)
@@ -274,6 +296,7 @@ public static class Vault
         if (new FileInfo(path).Length>2_000_000) throw new InvalidDataException("Слишком большой файл настроек.");
         var s=JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? throw new InvalidDataException("Настройки повреждены.");
         s.ForgetMissingStrategies();
+        s.Rules.RemoveAll(r=>!r.DropOwn());
         s.Rules=s.Profile(false).Rules;
         s.UpgradePresets();
         return s;

@@ -26,24 +26,23 @@ internal sealed class Session : IDisposable
     public string Label {get;private set;}="";
     internal string? CurrentStrategy {get;private set;}
     public int NativePid {get;private set;}
-    public bool Healthy => Active && worker is {HasExited:false} && proxy is not {Exited:true} && gentle is not {Exited:true} && xray is not {Exited:true};
+    // The rules in use. They may differ from the settings until the user applies those.
+    internal Profile? Current {get;private set;}
+    internal bool Tunnel {get;private set;}
+    // One question and one answer at a time. After a late answer the line is out of step and is not used again.
+    readonly SemaphoreSlim turn=new(1,1);
+    bool broken;
+    // A worker inside the tests. The real one is another process with administrator rights.
+    internal (Stream From,Stream To)? Local {get;init;}
+    internal bool Connected => Active && !broken && (Local!=null || worker is {HasExited:false});
+    public bool Healthy => Connected && proxy is not {Exited:true} && gentle is not {Exited:true} && xray is not {Exited:true};
     static StreamWriter Writer(Stream s)=>new(s,new UTF8Encoding(false),4096,true){AutoFlush=true};
     static StreamReader Reader(Stream s)=>new(s,Encoding.UTF8,false,4096,true);
 
     public static async Task<int> Serve(string token,int controller)
     {
         if(!Guid.TryParseExact(token,"N",out _))return 1;
-        ManagedChild? engine=null, native=null;
-        Profile? current=null;
-        var board=new Switchboard();
-        string? activeJson=null;
-        EnginePlan? previous=null;
-        bool chosen=false;
-        async Task Shutdown()
-        {
-            native?.Dispose();native=null;
-            if(engine!=null){try{await engine.GracefulStop();}finally{engine.Dispose();engine=null;}}
-        }
+        using var worker=new Worker();
         using var pipe=new NamedPipeClientStream(".","moonlithe-"+token, PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification);
         try
         {
@@ -53,119 +52,15 @@ internal sealed class Session : IDisposable
             if(!string.Equals(parent.MainModule?.FileName,Environment.ProcessPath,StringComparison.OrdinalIgnoreCase))return 3;
             using var input=Reader(pipe);
             using var output=Writer(pipe);
-            while(true)
-            {
-                var next=input.ReadLineAsync();
-                var events=new List<Task>{next};
-                if(engine!=null)events.Add(engine.Process.WaitForExitAsync());
-                if(native!=null)events.Add(native.Process.WaitForExitAsync());
-                if(await Task.WhenAny(events)!=next) return 4;
-                var line=await next;
-                if(line==null || line=="stop")break;
-                if(line.Length>1500000)return 5;
-                bool untouched=true;
-                bool rebuild=false;
-                string? changedJson=null;
-                string? oldStrategy=current?.DpiStrategy;
-                try
-                {
-                    // Reuse the authenticated worker and the existing tunnel during
-                    // selection. Only the name of a built-in strategy may change.
-                    if(line.StartsWith("strategy ",StringComparison.Ordinal))
-                    {
-                        if(current==null || native==null)throw new InvalidOperationException("Нет активного zapret.");
-                        current.DpiStrategy=Strategies.Get(line[9..]).Name;
-                        var candidate=EnginePlan.Create(current);
-                        if(!candidate.Native || candidate.Tunnel!=(engine!=null))throw new InvalidOperationException("Проверь правила.");
-                        if(Zapret.IsRunning(native.Process.Id))throw new InvalidOperationException(Zapret.Conflict);
-                        if(previous==null || !candidate.NativeArgs.SequenceEqual(previous.NativeArgs))
-                        {
-                            untouched=false;
-                            native.Dispose();native=null;
-                            native=await Zapret.Start(candidate);
-                        }
-                        previous=candidate;
-                        await output.WriteLineAsync("ok "+native.Process.Id);
-                        continue;
-                    }
-                    var r=JsonSerializer.Deserialize<Request>(line) ?? throw new InvalidDataException("Пустой профиль.");
-                    // One zapret build for the whole life of the worker. The checksum only
-                    // names a folder; its files are verified here again.
-                    if(!chosen){Zapret.Use(r.Zapret==null?null:ZapretPackage.Open(EngineStore.Folder,r.Zapret));chosen=true;}
-                    else if(r.Zapret!=Zapret.Package?.Sha)throw new InvalidOperationException("Версия zapret изменилась. Выключи и снова включи правила.");
-                    var plan=EnginePlan.Create(r.Plan);
-                    if(plan.Tunnel)TunnelGuard.EnsureAvailable();
-                    var json=plan.Tunnel?Routing.Build(plan.Tun,r.Port,board:board,gentlePort:r.GentlePort,relay:r.Relay):null;
-                    if(json!=null)await Engines.Check(json);
-                    if(plan.Native && Zapret.IsRunning(native?.Process.Id??0))throw new InvalidOperationException(Zapret.Conflict);
-                    bool keep=engine!=null && json!=null && activeJson!=null && Switchboard.Compatible(activeJson,json);
-                    bool sameFilter=previous!=null && previous.NativeArgs.SequenceEqual(plan.NativeArgs)
-                        && previous.Tunnel==plan.Tunnel && (!plan.Tunnel || keep);
-                    untouched=false;
-                    if(keep)
-                    {
-                        rebuild=true;
-                        await board.Apply(activeJson!,json!);
-                        rebuild=false;
-                        changedJson=json;
-                    }
-                    else if(engine!=null || json!=null)
-                    {
-                        rebuild=true;
-                        await Shutdown();
-                        if(json!=null)engine=await Engines.StartCore(json);
-                    }
-                    if(!sameFilter){native?.Dispose();native=null;}
-                    if(plan.Native && native==null)native=await Zapret.Start(plan);
-                    activeJson=json;previous=plan;
-                    current=r.Plan;
-                    await output.WriteLineAsync("ok "+(native?.Process.Id??0));
-                }
-                catch(Exception e)
-                {
-                    if(previous!=null && current!=null)
-                    {
-                        if(oldStrategy!=null)current.DpiStrategy=oldStrategy;
-                        if(untouched || e is Switchboard.Unchanged)
-                        {
-                            await output.WriteLineAsync("unchanged "+Engines.Brief(e.Message).ReplaceLineEndings(" "));
-                            continue;
-                        }
-                        // Failed reload of a native module must not take down
-                        // an independent VPN. Restore the last accepted plan.
-                        try
-                        {
-                            if(changedJson!=null && activeJson!=null)
-                            {
-                                try{await board.Apply(changedJson,activeJson);}
-                                catch{rebuild=true;}
-                            }
-                            if(rebuild)await Shutdown();
-                            if(previous.Tunnel && engine==null && activeJson!=null)engine=await Engines.StartCore(activeJson);
-                            if(previous.Native && native==null)native=await Zapret.Start(previous);
-                            if(previous.Tunnel==(engine!=null) && previous.Native==(native!=null))
-                            {
-                                await output.WriteLineAsync("restored "+(native?.Process.Id??0));
-                                continue;
-                            }
-                        }
-                        catch{}
-                    }
-                    await output.WriteLineAsync("error "+Engines.Brief(e.Message).ReplaceLineEndings(" "));
-                    break;
-                }
-            }
-            return 0;
+            return await worker.Run(input,output);
         }
         catch{return 6;}
-        finally
-        {
-            await Shutdown();
-        }
+        finally{await worker.Finish();}
     }
 
     async Task ConnectWorker()
     {
+        if(Local is {} pipes){reader=Reader(pipes.From);writer=Writer(pipes.To);return;}
         string token=Guid.NewGuid().ToString("N");
         channel=new NamedPipeServerStream("moonlithe-"+token,PipeDirection.InOut,1,PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
@@ -188,8 +83,9 @@ internal sealed class Session : IDisposable
         p.Validated();
         if(!p.Uses(Route.Vpn)) {p.Vpn=null;p.Node=null;}
         var plan=EnginePlan.Create(p);
-        if(plan.Tunnel)TunnelGuard.EnsureAvailable();
-        if(plan.Native && Zapret.IsRunning(NativePid))throw new InvalidOperationException(Zapret.Conflict);
+        if(plan.Tunnel && Local==null)TunnelGuard.EnsureAvailable();
+        // Later the worker looks for itself.
+        if(plan.Native && !Active && Zapret.IsRunning())throw new InvalidOperationException(Zapret.Conflict);
         bool need=plan.Proxy && !p.AlternateDpi && (plan.Tun.Default==Route.Dpi || plan.Tun.Rules.Any(r=>r.Mode==Route.Dpi && !r.GentleDpi));
         bool needGentle=plan.Proxy && (p.AlternateDpi || plan.Tun.Rules.Any(r=>r.Mode==Route.Dpi && r.GentleDpi));
         if(port==0)port=Engines.FreePort();
@@ -204,7 +100,7 @@ internal sealed class Session : IDisposable
         bool sent=false;
         try
         {
-            if(worker==null)await ConnectWorker();
+            if(writer==null)await ConnectWorker();
             if(need && (proxy==null || proxy.Exited))first=await Task.Run(()=>Engines.StartProxy(port,false));
             if(needGentle && (gentle==null || gentle.Exited))second=await Task.Run(()=>Engines.StartProxy(gentlePort,true));
             if(!sameRelay)third=await Task.Run(()=>Relay.Start(point,nodes));
@@ -215,27 +111,63 @@ internal sealed class Session : IDisposable
             if(!need || first!=null){proxy?.Dispose();proxy=first;first=null;}
             if(!needGentle || second!=null){gentle?.Dispose();gentle=second;second=null;}
             if(!sameRelay){xray?.Dispose();xray=third;third=null;relay=point;relayPlan=servers;}
-            Active=true;
+            Active=true;Current=p;Tunnel=plan.Tunnel;
         }
         catch(Exception e)
         {
             first?.Dispose();second?.Dispose();third?.Dispose();
-            if(!Active || sent && e is not Switchboard.Unchanged)await Stop();
+            if(!Active || sent && e is not (Switchboard.Unchanged or Held))await Stop();
             throw;
         }
     }
 
+    // The rules are closed by leak protection. The worker is alive and keeps trying.
+    internal sealed class Held(string message):InvalidOperationException(message);
+
+    async Task<string?> Ask(string message)
+    {
+        await turn.WaitAsync();
+        try
+        {
+            if(broken || writer is not {} to || reader is not {} from)throw new InvalidOperationException("Сетевой процесс остановился.");
+            broken=true;
+            await to.WriteLineAsync(message).WaitAsync(TimeSpan.FromSeconds(8));
+            var answer=await from.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(60));
+            broken=answer==null;
+            return answer;
+        }
+        finally{turn.Release();}
+    }
+    async Task<T> Ask<T>(string message)
+    {
+        string name=message.Split(' ')[0]+" ";
+        var answer=await Ask(message);
+        if(answer?.StartsWith(name,StringComparison.Ordinal)!=true)throw new InvalidOperationException("Сетевой процесс остановился.");
+        return JsonSerializer.Deserialize<T>(answer[name.Length..])!;
+    }
+    internal async Task<WorkerState> State()
+    {
+        var state=await Ask<WorkerState>("state");
+        // zapret may have been started again.
+        if(Active && state.Native!=0)NativePid=state.Native;
+        return state;
+    }
+    // Through the running core, so exactly the way the traffic goes. Null: no answer in five seconds.
+    internal Task<int?[]> Delays(IEnumerable<string> tags)=>Ask<int?[]>("delay "+string.Join(' ',tags));
+    internal Task<Connection[]> Connections()=>Ask<Connection[]>("connections");
+
     async Task Exchange(string message,EnginePlan plan)
     {
-        await writer!.WriteLineAsync(message).WaitAsync(TimeSpan.FromSeconds(8));
-        var status=await reader!.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(60));
+        var status=await Ask(message);
+        if(status?.StartsWith("held ",StringComparison.Ordinal)==true)throw new Held(status[5..]);
         if(status?.StartsWith("unchanged ",StringComparison.Ordinal)==true)throw new Switchboard.Unchanged(status[10..]);
         if(status?.StartsWith("restored ",StringComparison.Ordinal)==true && int.TryParse(status[9..],out int restored))
         {
             NativePid=restored;
             throw new Switchboard.Unchanged("Изменения не прошли проверку. Восстановлено предыдущее подключение.");
         }
-        if(status==null || !status.StartsWith("ok ") || !int.TryParse(status[3..],out var pid) || plan.Native!=(pid>0))
+        // Next to a working VPN zapret may still be waiting for its next start.
+        if(status==null || !status.StartsWith("ok ") || !int.TryParse(status[3..],out var pid) || (pid>0?!plan.Native:plan.Native && !(Active && plan.Tunnel)))
             throw new InvalidOperationException(status?.Replace("error ","")??"Сетевой процесс завершился.");
         NativePid=pid;
         Label=plan.Label;
@@ -244,12 +176,14 @@ internal sealed class Session : IDisposable
 
     internal async Task SwitchStrategy(Profile source,string name)
     {
-        if(!Healthy || NativePid==0)throw new InvalidOperationException("Сетевой процесс остановился.");
+        if(!Healthy)throw new InvalidOperationException("Сетевой процесс остановился.");
+        if(NativePid==0)throw new InvalidOperationException("zapret сейчас не работает.");
         source.DpiStrategy=Strategies.Get(name).Name;
         string suffix=CurrentStrategy!=null && Label.StartsWith(CurrentStrategy,StringComparison.Ordinal)
             ? Label[CurrentStrategy.Length..]:"";
         await Exchange("strategy "+source.DpiStrategy,EnginePlan.Create(source));
         Label=source.DpiStrategy+suffix;
+        if(Current!=null)Current.DpiStrategy=source.DpiStrategy;
     }
 
     public async Task Stop()
@@ -257,9 +191,9 @@ internal sealed class Session : IDisposable
         Active=false;
         try
         {
-            if(writer!=null && channel?.IsConnected==true) await writer.WriteLineAsync("stop").WaitAsync(TimeSpan.FromSeconds(2));
+            if(writer!=null && (Local!=null || channel?.IsConnected==true)) await writer.WriteLineAsync("stop").WaitAsync(TimeSpan.FromSeconds(2));
         }
-        catch(Exception e) when (e is IOException or ObjectDisposedException or TimeoutException){}
+        catch(Exception e) when (e is IOException or InvalidOperationException or TimeoutException){}
         finally
         {
             channel?.Dispose();
@@ -269,8 +203,8 @@ internal sealed class Session : IDisposable
     }
     public void Dispose()
     {
-        Active=false;
-        NativePid=0;Label="";CurrentStrategy=null;
+        Active=broken=false;
+        NativePid=0;Label="";CurrentStrategy=null;Current=null;
         channel?.Dispose();channel=null; reader=null;writer=null;
         worker?.Dispose();worker=null;
         proxy?.Dispose();proxy=null;

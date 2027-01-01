@@ -85,6 +85,7 @@ public partial class MainWindow
         {
             var dialog=new SubscriptionWindow(subscriptions){Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner};
             dialog.ShowDialog();
+            Settle();
             LoadSubscription();
             RefreshStatus.Text="";
             Refresh();

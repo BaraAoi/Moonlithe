@@ -92,6 +92,8 @@ public sealed class GlideList : Grid
         SizeChanged+=(_,_)=>Mark(false);
     }
     internal FrameworkElement? Item(string key)=>keys.IndexOf(key) is >=0 and var i?(FrameworkElement)field.Children[i]:null;
+    // The place whose middle is closest to this point.
+    internal int Near(Point point)=>Enumerable.Range(0,keys.Count).MinBy(i=>{var p=Place(i,ActualWidth);return Math.Pow(p.X+p.Width/2-point.X,2)+Math.Pow(p.Y+p.Height/2-point.Y,2);});
     // The tile with an empty key takes a whole row.
     Rect Place(int index,double width)
     {

@@ -11,12 +11,18 @@ internal static partial class Tests
     static string Config(string secret,string pub,string endpoint="198.51.100.10") =>
         $"[Interface]\nAddress = 10.77.42.2/32\nPrivateKey = {secret}\nMTU = 1380\n\n[Peer]\nEndpoint = {endpoint}:51820\nPublicKey = {pub}\nPresharedKey = {Key()}\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n";
 
+    // JSON writes «+» as \u002B, and every second key has one: the plain search alone would miss it.
+    static bool Holds(string text,string secret)=>text.Contains(secret)||text.Contains(System.Text.Json.JsonEncodedText.Encode(secret).ToString());
+
     static partial void Policy()
     {
+        Isolation();
+        if(Environment.GetCommandLineArgs().Contains("--known-bugs")){KnownBugs();return;}
         Alt7Policy();
         StrategyPolicy().GetAwaiter().GetResult();
         EnginePolicy().GetAwaiter().GetResult();
         Subscriptions();
+        Found();
         var state=Settings.Factory();
         var p=state.Profile();
         Check(p.Preview("https://www.youtube.com/watch?v=1","").Mode==Route.Dpi,"service subdomain");
@@ -46,13 +52,16 @@ internal static partial class Tests
         Throws(()=>VpnConfig.Parse(text+"[Peer]\n"),"reject extra peer");
         Throws(()=>VpnConfig.Parse(text.Replace("0.0.0.0/0","10.0.0.0/8")),"reject private-only profiles");
         Throws(()=>VpnConfig.Parse(text.Replace(secret,"bad")),"reject invalid key");
-        Check(!Routing.Build(p,30100).Contains(secret),"no credentials for missing server");
+        Check(!Holds(Routing.Build(p,30100),secret),"no credentials for missing server");
         using var missing=JsonDocument.Parse(Routing.Build(p,30100));
         var decisions=missing.RootElement.GetProperty("route").GetProperty("rules").EnumerateArray().ToArray();
         Check(decisions[^1].GetProperty("action").GetString()=="reject","VPN does not become direct without a profile");
+        foreach(string net in new[]{"tcp","udp"})foreach(string ip in new[]{BlindRoutes.Outside,BlindRoutes.Outside6})
+            Check(BlindRoutes.WayOf(p,new("some.domain.org",ip,BlindRoutes.OtherExe,net))=="reject" && BlindRoutes.WayOf(p,new("",ip,@"C:\folder\My TEST.exe",net))=="reject","a site and a program for VPN are blocked without a profile: "+net+" "+ip);
         Check(decisions.Any(x=>x.TryGetProperty("process_path_regex",out var a)&&Regex.IsMatch(@"C:\folder\My TEST.exe",a[0].GetString()!)),"Windows process regex");
         p.Vpn=server;
         using var valid=JsonDocument.Parse(Routing.Build(p,30100));
+        Check(Holds(Routing.Build(p,30100),secret),"the same search finds the key where it has to be");
         var o=valid.RootElement;
         Check(o.GetProperty("inbounds")[0].GetProperty("type").GetString()=="tun","TUN config");
         Check(o.GetProperty("endpoints")[0].GetProperty("type").GetString()=="wireguard","WireGuard endpoint");
@@ -62,7 +71,7 @@ internal static partial class Tests
         var path=Path.Combine(Directory.CreateDirectory(".cache/tests").FullName,Guid.NewGuid()+".json");
         try{
             Vault.Save(state,path);
-            Check(!File.ReadAllText(path).Contains(secret),"no plaintext keys");
+            Check(!Holds(File.ReadAllText(path),secret),"no plaintext keys");
             var read=Vault.Read(path);Check(read.Profile().Vpn!.PublicKey==server.PublicKey,"settings roundtrip");
             read.Default=Route.Dpi;Vault.Save(read,path);Check(Vault.Read(path).Default==Route.Dpi,"replace atomically");
             string beta=path+".beta";
@@ -77,5 +86,6 @@ internal static partial class Tests
             }
             finally{File.Delete(beta);}
         }finally{if(File.Exists(path))File.Delete(path);}
+        Windows();
     }
 }

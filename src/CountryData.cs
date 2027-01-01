@@ -20,12 +20,16 @@ internal static partial class Countries
         BE|Бельгия|Belgium|50.8|4.4|Брюссель,Brussels
         BG|Болгария|Bulgaria|42.7|23.3|София,Sofia
         BH|Бахрейн|Bahrain|26.1|50.6|Manama
+        BM|Бермуды|Bermuda|32.3|-64.8|Бермудские острова,Гамильтон
+        BN|Бруней|Brunei|4.9|114.9|
         BO|Боливия|Bolivia|-16.5|-68.1|
         BR|Бразилия|Brazil|-23.5|-46.6|Сан-Паулу,Sao Paulo
+        BS|Багамы|Bahamas|25.0|-77.3|Багамские острова,Нассау,Nassau
         BY|Беларусь|Belarus|53.9|27.6|Белоруссия,Минск,Minsk
         CA|Канада|Canada|45.4|-75.7|Торонто,Toronto,Монреаль,Montreal,Ванкувер,Vancouver
         CH|Швейцария|Switzerland|47.4|8.5|Цюрих,Zurich,Женева,Geneva
         CL|Чили|Chile|-33.4|-70.7|Сантьяго,Santiago
+        CM|Камерун|Cameroon|4.1|9.7|Дуала,Douala
         CN|Китай|China|39.9|116.4|Пекин,Beijing,Шанхай,Shanghai,Гуанчжоу,Guangzhou
         CO|Колумбия|Colombia|4.7|-74.1|Богота,Bogota
         CR|Коста-Рика|Costa Rica|9.9|-84.1|
@@ -47,6 +51,8 @@ internal static partial class Countries
         GB|Великобритания|United Kingdom|51.5|-0.1|Британия,Англия,Britain,England,Лондон,London,Манчестер,Manchester
         GE|Грузия|Georgia|41.7|44.8|Тбилиси,Tbilisi
         GH|Гана|Ghana|5.6|-0.2|
+        GI|Гибралтар|Gibraltar|36.1|-5.4|
+        GL|Гренландия|Greenland|64.2|-51.7|Нуук,Nuuk
         GR|Греция|Greece|38.0|23.7|Афины,Athens
         GT|Гватемала|Guatemala|14.6|-90.5|
         HK|Гонконг|Hong Kong|22.3|114.2|HongKong,Гон-Конг
@@ -55,19 +61,24 @@ internal static partial class Countries
         ID|Индонезия|Indonesia|-6.2|106.8|Джакарта,Jakarta
         IE|Ирландия|Ireland|53.3|-6.3|Дублин,Dublin
         IL|Израиль|Israel|32.1|34.8|Тель-Авив,Tel Aviv
+        IM|Остров Мэн|Isle of Man|54.2|-4.5|
         IN|Индия|India|19.1|72.9|Мумбаи,Mumbai,Дели,Delhi,Бангалор,Bangalore
         IQ|Ирак|Iraq|33.3|44.4|
         IR|Иран|Iran|35.7|51.4|Тегеран,Tehran
         IS|Исландия|Iceland|64.1|-21.9|Рейкьявик,Reykjavik
         IT|Италия|Italy|45.5|9.2|Милан,Milan,Рим,Rome,Палермо,Palermo
+        JM|Ямайка|Jamaica|18.0|-76.8|Кингстон
         JO|Иордания|Jordan|31.9|35.9|
         JP|Япония|Japan|35.7|139.7|Токио,Tokyo,Осака,Osaka
         KE|Кения|Kenya|-1.3|36.8|Найроби,Nairobi
         KG|Киргизия|Kyrgyzstan|42.9|74.6|Кыргызстан,Бишкек,Bishkek
         KH|Камбоджа|Cambodia|11.6|104.9|
+        KP|Северная Корея|North Korea|39.0|125.8|КНДР,DPRK,Пхеньян,Pyongyang
         KR|Южная Корея|South Korea|37.6|127.0|Корея,Korea,Сеул,Seoul
         KW|Кувейт|Kuwait|29.4|48.0|
+        KY|Каймановы острова|Cayman Islands|19.3|-81.4|Кайманы
         KZ|Казахстан|Kazakhstan|43.2|76.9|Алматы,Almaty,Алма-Ата,Астана,Astana
+        LA|Лаос|Laos|18.0|102.6|Вьентьян,Vientiane
         LB|Ливан|Lebanon|33.9|35.5|
         LI|Лихтенштейн|Liechtenstein|47.1|9.5|
         LK|Шри-Ланка|Sri Lanka|6.9|79.9|
@@ -98,6 +109,7 @@ internal static partial class Countries
         PK|Пакистан|Pakistan|24.9|67.0|Карачи,Karachi
         PL|Польша|Poland|52.2|21.0|Варшава,Warsaw,Краков,Krakow
         PR|Пуэрто-Рико|Puerto Rico|18.5|-66.1|
+        PS|Палестина|Palestine|31.9|35.2|
         PT|Португалия|Portugal|38.7|-9.1|Лиссабон,Lisbon
         PY|Парагвай|Paraguay|-25.3|-57.6|
         QA|Катар|Qatar|25.3|51.5|Доха,Doha
@@ -110,6 +122,7 @@ internal static partial class Countries
         SG|Сингапур|Singapore|1.35|103.8|
         SI|Словения|Slovenia|46.1|14.5|Любляна,Ljubljana
         SK|Словакия|Slovakia|48.1|17.1|Братислава,Bratislava
+        SO|Сомали|Somalia|2.0|45.3|Могадишо,Mogadishu
         SY|Сирия|Syria|33.5|36.3|
         TH|Таиланд|Thailand|13.8|100.5|Тайланд,Бангкок,Bangkok
         TJ|Таджикистан|Tajikistan|38.6|68.8|Душанбе,Dushanbe
@@ -124,6 +137,7 @@ internal static partial class Countries
         UZ|Узбекистан|Uzbekistan|41.3|69.3|Ташкент,Tashkent
         VE|Венесуэла|Venezuela|10.5|-66.9|
         VN|Вьетнам|Vietnam|21.0|105.8|Ханой,Hanoi,Хошимин,Ho Chi Minh
+        YE|Йемен|Yemen|15.4|44.2|Сана
         ZA|ЮАР|South Africa|-26.2|28.0|Йоханнесбург,Johannesburg,Кейптаун,Cape Town
         """;
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Moonlithe;
 
@@ -128,7 +129,8 @@ internal static class ServerLinks
                 if(p["obfs"] is not ("" or "none" or "salamander"))throw Bad();
                 string ports=p["mport"]!=""?p["mport"]:p.Ports;
                 return Complete(new VpnNode{Kind="hysteria2",Host=p.Host,Port=p.Port,Secret=Uri.UnescapeDataString(p.User),Sni=p.First("sni","peer"),
-                    Insecure=p.Yes("insecure","allowInsecure"),Alpn=p["alpn"],Obfs=p["obfs"]=="salamander"?p["obfs-password"]:null,Ports=Hopping(ports)},p.Name,index);
+                    Insecure=p.Yes("insecure","allowInsecure"),Alpn=p["alpn"],Obfs=p["obfs"]=="salamander"?p["obfs-password"]:null,Ports=Hopping(ports),
+                    Pin=p["pinSHA256"].Replace("-","")},p.Name,index);
             }
             case "hysteria":
             {
@@ -212,10 +214,20 @@ internal static class ServerLinks
             n.MultiMode=p["mode"]=="multi";n.WebHost=p["authority"];n.Path=null;
         }
         if(n.Network=="xhttp"){n.Mode=p["mode"];n.Extra=Empty(p["extra"]);}
-        // The older form: fragment=length,delay,packets
-        if(p["fragment"].Split(',') is {Length:3} split && n.Mask==null && !n.Plain)
-            n.Mask=JsonSerializer.Serialize(new[]{new{type="fragment",settings=new{packets=split[2],length=split[0],delay=split[1]}}});
+        if(n.Mask==null && !n.Plain)n.Mask=Splitting(p["fragment"].Split(','));
         return Complete(n,p.Name,index);
+    }
+
+    // The older form: length, delay and packets. Some clients write the packets first, some add a fourth value.
+    // Anything else is left out: one wrong value would keep Xray from starting for all servers.
+    static string? Splitting(string[] parts)
+    {
+        int hello=Array.FindIndex(parts,x=>x=="tlshello");
+        string[] rest=hello<0?parts:[..parts.Where((_,i)=>i!=hello)];
+        string packets=hello<0?parts.ElementAtOrDefault(2)??"":"tlshello";
+        static bool Range(string x)=>Regex.IsMatch(x,@"\A\d{1,5}(?:-\d{1,5})?\z");
+        if(rest.Length<2 || !Range(rest[0]) || !Range(rest[1]) || packets!="tlshello" && !Range(packets))return null;
+        return JsonSerializer.Serialize(new[]{new{type="fragment",settings=new{packets,length=rest[0],delay=rest[1]}}});
     }
 
     static VpnNode Vmess(string rest,int index)

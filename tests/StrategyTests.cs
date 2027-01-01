@@ -27,21 +27,6 @@ internal static partial class Tests
         var mixed=EnginePlan.Create(modules).NativeArgs;
         Check(mixed.Contains("--name=GooglevideoWS") && mixed.Contains("--name=DiscordVoice") && !mixed.Any(x=>x.Contains("ipset-all")), "split zapret policies");
         var nodes=Demo().Nodes;
-        var sites=new Profile{Rules=MainWindow.BrowserRules()}.Validated();
-        Check(sites.Preview("www.anantagame.com","msedge.exe").Mode==Route.Vpn &&
-            sites.Preview("ya.ru","msedge.exe").Mode==Route.Vpn && sites.Preview("notya.ru","msedge.exe").Mode==Route.Direct,
-            "Edge templates remain scoped to the requested sites");
-        Check(SiteCheck.IsChallenge("Вы не робот?","https://ya.ru/") &&
-            !SiteCheck.IsChallenge("Yandex","https://yandex.ru/search/?text=captcha"),"recognize challenge pages in Edge");
-        var proxy=EdgeSites.Config(Two().Choose(),Engines.FreePort());
-        await Engines.Check(proxy);
-        using(var parsed=JsonDocument.Parse(proxy))
-        {
-            var root=parsed.RootElement;
-            var rules=root.GetProperty("route").GetProperty("rules");
-            Check(root.GetProperty("inbounds")[0].GetProperty("listen").GetString()=="127.0.0.1" &&
-                rules.GetArrayLength()==2 && rules[1].GetProperty("action").GetString()=="reject","Edge uses isolated loopback and rejects unrelated domains");
-        }
         modules.Node=nodes[0];
         var first=Rule.Create("App one","editor.exe",Route.Vpn);
         var second=Rule.Create("App two","browser.exe,example.org",Route.Vpn);
@@ -107,7 +92,7 @@ internal static partial class Tests
                     && (variant!="Mixed" || args.Any(s=>s.StartsWith("--hostlist-exclude-domains=")&&s.Contains("studio.youtube.com"))),"scope "+name+" "+variant);
             }
         }
-        Check(commands.Count>=20,"distinct scoped strategies");
+        Check(commands.Count==24,"every strategy gives its own command line");
         Check(ServiceProbe.ForProfile(p).Length==0,"manual choice skips probing");
         p.DpiStrategy="ALT7 --lua-init=bad";
         Throws(()=>EnginePlan.Create(p),"worker rejects untrusted strategy text");

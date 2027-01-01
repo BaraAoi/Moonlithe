@@ -41,7 +41,7 @@ internal sealed record ReleaseLink(string Owner,string Repo,string? Tag=null,str
 
 internal sealed record ReleaseAsset(string Name,long Size,string Sha,Uri Url);
 
-internal sealed record Release(ReleaseLink Link,string Tag,DateTimeOffset Published,ReleaseAsset[] Assets);
+internal sealed record Release(ReleaseLink Link,string Tag,DateTimeOffset Published,ReleaseAsset[] Assets,bool Early=false);
 
 internal static class Releases
 {
@@ -91,41 +91,49 @@ internal static class Releases
     }
 
     internal static Task<Release> Find(ReleaseLink link,CancellationToken cancel,HttpMessageHandler? test=null)
+        =>Ask(link,link.Api,data=>Parse(link,data),cancel,test);
+    // The last ones together with early versions, which "latest" does not name.
+    internal static Task<Release[]> Recent(ReleaseLink link,CancellationToken cancel,HttpMessageHandler? test=null)
+        =>Ask(link,new Uri($"https://api.github.com/repos/{link.Owner}/{link.Repo}/releases?per_page=20"),data=>ParseAll(link,data),cancel,test);
+
+    static Task<T> Ask<T>(ReleaseLink link,Uri address,Func<byte[],T> parse,CancellationToken cancel,HttpMessageHandler? test)
         =>Friendly(async token=>{
             using var client=Client(test);
-            using var response=await Get(client,link.Api,"application/vnd.github+json",token);
+            using var response=await Get(client,address,"application/vnd.github+json",token);
             if(response.StatusCode==HttpStatusCode.NotFound)
                 throw new InvalidDataException(link.Tag==null?"В этом репозитории нет готовых релизов.":$"Релиз {link.Tag} не найден.");
             if(response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
                 throw new InvalidDataException("GitHub временно ограничил запросы. Повтори через час.");
             if(!response.IsSuccessStatusCode)throw new InvalidDataException($"GitHub ответил кодом {(int)response.StatusCode}.");
             await response.Content.LoadIntoBufferAsync(MaxAnswer,token);
-            return Parse(link,await response.Content.ReadAsByteArrayAsync(token));
+            return parse(await response.Content.ReadAsByteArrayAsync(token));
         },TimeSpan.FromSeconds(25),cancel);
 
-    internal static Release Parse(ReleaseLink link,byte[] json)
+    internal static Release Parse(ReleaseLink link,byte[] json)=>Read(json,root=>One(link,root));
+    internal static Release[] ParseAll(ReleaseLink link,byte[] json)=>Read(json,root=>root.EnumerateArray()
+        .Where(r=>!(r.TryGetProperty("draft",out var d) && d.ValueKind==JsonValueKind.True)).Select(r=>One(link,r)).ToArray());
+    static T Read<T>(byte[] json,Func<JsonElement,T> read)
     {
-        try
-        {
-            using var doc=JsonDocument.Parse(json);
-            var root=doc.RootElement;
-            string tag=root.GetProperty("tag_name").GetString()!;
-            if(tag.Length is 0 or >120 || tag.Any(char.IsControl))throw new InvalidDataException("Некорректный номер релиза.");
-            var assets=new List<ReleaseAsset>();
-            foreach(var item in root.GetProperty("assets").EnumerateArray())
-            {
-                // Files without a checksum from GitHub are never offered.
-                if(!item.TryGetProperty("digest",out var d) || d.ValueKind!=JsonValueKind.String
-                    || Regex.Match(d.GetString()!,@"\Asha256:([0-9a-fA-F]{64})\z") is not {Success:true} hash)continue;
-                var url=new Uri(item.GetProperty("browser_download_url").GetString()!);
-                if(!Allowed(url))continue;
-                assets.Add(new(item.GetProperty("name").GetString()!,item.GetProperty("size").GetInt64(),hash.Groups[1].Value.ToUpperInvariant(),url));
-            }
-            var published=root.TryGetProperty("published_at",out var at) && at.TryGetDateTimeOffset(out var time)?time:default;
-            return new(link,tag,published,assets.ToArray());
-        }
+        try{using var doc=JsonDocument.Parse(json);return read(doc.RootElement);}
         catch(Exception e) when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {throw new InvalidDataException("GitHub вернул непонятный ответ.");}
+    }
+    static Release One(ReleaseLink link,JsonElement root)
+    {
+        string tag=root.GetProperty("tag_name").GetString()!;
+        if(tag.Length is 0 or >120 || tag.Any(char.IsControl))throw new InvalidDataException("Некорректный номер релиза.");
+        var assets=new List<ReleaseAsset>();
+        foreach(var item in root.GetProperty("assets").EnumerateArray())
+        {
+            // Files without a checksum from GitHub are never offered.
+            if(!item.TryGetProperty("digest",out var d) || d.ValueKind!=JsonValueKind.String
+                || Regex.Match(d.GetString()!,@"\Asha256:([0-9a-fA-F]{64})\z") is not {Success:true} hash)continue;
+            var url=new Uri(item.GetProperty("browser_download_url").GetString()!);
+            if(!Allowed(url))continue;
+            assets.Add(new(item.GetProperty("name").GetString()!,item.GetProperty("size").GetInt64(),hash.Groups[1].Value.ToUpperInvariant(),url));
+        }
+        var published=root.TryGetProperty("published_at",out var at) && at.TryGetDateTimeOffset(out var time)?time:default;
+        return new(link,tag,published,assets.ToArray(),root.TryGetProperty("prerelease",out var early) && early.ValueKind==JsonValueKind.True);
     }
 
     // The file reaches its path only after size and SHA-256 have matched.

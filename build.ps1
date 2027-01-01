@@ -58,6 +58,13 @@ try {
         }
     } finally { $read.Dispose() }
     if ($PrepareOnly) {return}
+    # NuGet.Config names no package source on purpose, so the only one is given here.
+    if (!$Offline) {
+        foreach ($project in 'src/Moonlithe.csproj','tests/Moonlithe.Tests.csproj') {
+            dotnet restore $project --source https://api.nuget.org/v3/index.json
+            if ($LASTEXITCODE) {throw 'Restore failed'}
+        }
+    }
     if ($Test -or $NetworkTests) {
         dotnet build tests/Moonlithe.Tests.csproj -c Release
         if ($LASTEXITCODE) {throw 'Build failed'}
@@ -79,7 +86,7 @@ try {
     $zip = "Release/$edition-win-x64.zip"
     # Package an explicit file list so a local config or .conf can never be distributed.
     $files = @('Moonlithe.exe','Moonlithe.dll','Moonlithe.deps.json','Moonlithe.runtimeconfig.json','README.md',
-        'Microsoft.Web.WebView2.Core.dll','runtimes/win-x64/native/WebView2Loader.dll','engine/WebView2.LICENSE','engine/WebView2.NOTICE',
+        'Microsoft.Web.WebView2.Core.dll','zxing.dll','engine/zxing.LICENSE','runtimes/win-x64/native/WebView2Loader.dll','engine/WebView2.LICENSE','engine/WebView2.NOTICE',
         'engine/sing-box.exe','engine/ciadpi.exe','engine/ByeDPI.LICENSE','engine/sing-box.LICENSE','engine/GPL-3.0.txt','engine/SOURCES.md',
         'server/README.md','server/setup.sh','engine/zapret.LICENSE','engine/led-ui.LICENSE','engine/xray.exe','engine/xray.LICENSE','engine/maps.LICENSE','engine/logos.LICENSE') + $zapretFiles
     $archive = [IO.Compression.ZipFile]::Open((Join-Path $PWD "$zip.tmp"),[IO.Compression.ZipArchiveMode]::Create)

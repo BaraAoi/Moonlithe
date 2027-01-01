@@ -9,6 +9,8 @@ namespace Moonlithe;
 internal record Origin
 {
     public string Title {get;init;}="Подписка";
+    // The user has given the name, so an update does not bring the one of the provider back.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool OwnTitle {get;init;}
     public string? Source {get;init;}
     public bool Refresh {get;init;}
     public int Interval {get;set;}=12;
@@ -34,6 +36,8 @@ internal record Origin
             return both==""?"Нет данных о сроке и трафике":both;
         }
     }
+    // The link is a password. A record would print it together with everything else.
+    public sealed override string ToString()=>Title;
     protected void ValidateOrigin()
     {
         if(Title==null || Interval is <1 or >168)throw new InvalidDataException("Проверь список серверов подписки.");
@@ -87,7 +91,8 @@ internal sealed record Subscription : Origin
     // Servers without encryption or certificate checks are only taken when nothing else answers.
     internal IEnumerable<int> Ranked(PingReport ping)=>Enumerable.Range(0,Nodes.Count).Where(i=>ping.Ms[i]>0 && Allowed(i))
         .OrderBy(i=>Nodes[i].Weak).ThenBy(i=>ping.Ms[i]);
-    [JsonIgnore] internal int? Best=>Ping==null?null:Ranked(Ping).Select(i=>(int?)i).FirstOrDefault();
+    // Old numbers do not move the choice away from a server that works: it waits for the next test.
+    [JsonIgnore] internal int? Best=>Ping==null?null:Automatic && Ping.Recheck && Ping.Ms[Index]>0 && Allowed(Index)?Index:Ranked(Ping).Select(i=>(int?)i).FirstOrDefault();
     [JsonIgnore] public string Choice=>!Automatic?Selected.Caption:(Area==""?"Автовыбор":Countries.Get(Area).Name)+
         (Best is int best?$"   ·   {Nodes[best].Caption}   ·   {Ping!.Ms[best]} мс":"");
     // Servers that rules can point to. The same server may come from two subscriptions and is one server then.
@@ -161,6 +166,23 @@ internal sealed record Subscription : Origin
         var joined=Join(lists,!here?Selected:other && !Automatic?new():next.Selected,Only);
         return other?joined.Loosen():joined;
     }
+    internal Subscription Rename(int part,string name)
+    {
+        name=VpnNode.Display(name,"");
+        if(name=="" || name==Origins[part].Title)return this;
+        name=Free(name,Lists().Where((_,i)=>i!=part));
+        return Parts==null?this with {Title=name,OwnTitle=true}:this with {Parts=Parts.Select((p,i)=>i==part?p with {Title=name,OwnTitle=true}:p).ToList()};
+    }
+    // Only the order changes: the chosen server, the limits and the ping go along with their subscription.
+    internal Subscription Move(int from,int to)
+    {
+        if(Parts==null || from==to)return this;
+        var order=Enumerable.Range(0,Parts.Count).ToList();
+        order.RemoveAt(from);order.Insert(to,from);
+        var places=order.SelectMany(p=>Enumerable.Range(First(p),Parts[p].Count)).ToArray();
+        return this with {Parts=order.Select(p=>Parts[p]).ToList(),Nodes=places.Select(i=>Nodes[i]).ToList(),Index=Array.IndexOf(places,Index),
+            Only=Only is int only?order.IndexOf(only):null,Ping=Ping==null?null:Ping with {Ms=places.Select(i=>Ping.Ms[i]).ToArray()}};
+    }
     internal Subscription? Drop(int part)
     {
         var lists=Lists();
@@ -205,7 +227,7 @@ internal sealed record Subscription : Origin
             if(values.Any(v=>v>0))prior=measured with {Recheck=true,Ms=values};
         }
         return this with {Source=old.Source,Index=Math.Max(0,position),Automatic=old.Automatic,Area=old.Area,Active=old.Active,Ping=prior,
-            Refresh=old.Refresh,SendDeviceId=old.SendDeviceId};
+            Refresh=old.Refresh,SendDeviceId=old.SendDeviceId,Title=old.OwnTitle?old.Title:Title,OwnTitle=old.OwnTitle};
     }
 
     internal static int Fastest(int?[] ms)

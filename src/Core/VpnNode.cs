@@ -130,7 +130,7 @@ public sealed class VpnNode
         "vless"=>Encryption==null,"vmess"=>Cipher is "none" or "zero","shadowsocks"=>Cipher=="none","wireguard"=>false,_=>true};
     [JsonIgnore] internal string Warning=>!Weak?"":Insecure?"Сертификат сервера не проверяется. Так настроил провайдер.":
         "Соединение с сервером не зашифровано. Так настроил провайдер.";
-    // sing-box has none of these. Xray-core carries such servers, see Relay.
+    // sing-box has none of these, and a pinned certificate it knows only by its key. Xray-core carries such servers, see Relay.
     [JsonIgnore] internal bool NeedsRelay=>Encryption!=null||Mask!=null||Network is "xhttp" or "http"||PostQuantum!=null||Ech!=null||Pin!=null||
         Network=="grpc" && (MultiMode||WebHost!=null);
 
@@ -208,7 +208,7 @@ public sealed class VpnNode
         else Need(Cipher==null);
         Need(!Plain || Type is "vless" or "vmess" or "shadowsocks" or "socks" or "http" or "wireguard","Этому протоколу нужен TLS.");
         Need(Plain || Type is not ("shadowsocks" or "socks" or "wireguard"));
-        Need(!NeedsRelay || web && AlterId==0 && Network!="h2","Неподдерживаемое сочетание параметров.");
+        Need(!NeedsRelay || web && AlterId==0 && Network!="h2" || Type=="hysteria2" && Mask==null && Ech==null && PostQuantum==null,"Неподдерживаемое сочетание параметров.");
         // Xray-core has no unverified TLS at all, only a pinned certificate.
         Need(!Insecure || PublicKey=="" && !Plain && (Pin!=null || !NeedsRelay),"Неподдерживаемое сочетание параметров.");
         if(Fingerprint is not ("" or "chrome" or "firefox" or "edge" or "android" or "safari" or "ios" or "random" or "randomized" or "360" or "qq") || quic && Fingerprint!="")

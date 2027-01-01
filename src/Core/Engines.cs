@@ -49,9 +49,14 @@ internal static class Engines
         await p.StandardInput.WriteAsync(config).WaitAsync(TimeSpan.FromSeconds(10));
         p.StandardInput.Close();
     }
+    // A short password does not look like a key. It is known by its name: "password":"…", password=…, password: "…"
+    static readonly Regex Secret=new("""
+        (?i)("NAMES"\s*:\s*)"(?:[^"\\]|\\.)*"|(\bNAMES=)[^\s&,;"'}\]]+|(\bNAMES:\s*)"[^"]*"
+        """.Replace("NAMES","(?:[\\w-]*[_-])?(?:password|passwd|pass|pwd|secret|psk|token|uuid|auth|(?:private|pre_?shared|secret)_?key)"));
     public static string Brief(string raw)
     {
         var text=Regex.Replace(raw,@"(?i)(?:[a-z][a-z0-9.+-]*)://\S+|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|[A-Za-z0-9+/_-]{40,}={0,2}","[скрыто]");
+        text=Secret.Replace(text,m=>m.Groups[1].Value+m.Groups[2].Value+m.Groups[3].Value+"[скрыто]");
         return text.Length>450?text[^450..].Trim():text.Trim();
     }
     public static Task Check(string json)=>Check(json,Core,"check","--disable-color","-c","stdin");
@@ -183,6 +188,8 @@ internal sealed class ManagedChild : IDisposable
     public TaskCompletionSource Started {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal ManagedChild? Companion {get;set;}
     public bool Exited=>Process.HasExited || Companion is {Exited:true};
+    Task? exit;
+    internal Task Exit=>exit??=Process.WaitForExitAsync();
     public string Error {get;private set;}="";
     bool disposed;
     [DllImport("kernel32.dll",SetLastError=true)] static extern bool IsProcessInJob(IntPtr process,SafeFileHandle job,out bool result);

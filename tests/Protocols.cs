@@ -20,17 +20,26 @@ internal static partial class Tests
     // certainly used its own protocol. Certificates and keys live in memory only.
     static async Task Protocols()
     {
-        using var origin=new TcpListener(IPAddress.Loopback,0);origin.Start();
+        // Xray sends TCP and UDP to the same port. Windows may keep a port that is free for TCP from UDP, so try until both work.
+        (TcpListener Tcp,UdpClient Udp) Both()
+        {
+            for(int i=0;;i++)
+            {
+                var tcp=new TcpListener(IPAddress.Loopback,0);tcp.Start();
+                try{return (tcp,new UdpClient(new IPEndPoint(IPAddress.Loopback,((IPEndPoint)tcp.LocalEndpoint).Port)));}
+                catch(SocketException) when(i<2000){tcp.Stop();}
+            }
+        }
+        var (origin,datagrams)=Both();
+        using var closing=origin;using var closed=datagrams;
         int port=((IPEndPoint)origin.LocalEndpoint).Port;
-        // Xray sends TCP and UDP to the same port.
-        using var datagrams=new UdpClient(new IPEndPoint(IPAddress.Loopback,port));
         using var stop=new CancellationTokenSource();
         var answers=Answer(datagrams,stop.Token);
         var used=new HashSet<int>{port};
         // Free for both, because some protocols listen on TCP and UDP at once.
         int Port()
         {
-            for(int i=0;i<200;i++)
+            for(int i=0;i<2000;i++)
             {
                 int p=Engines.FreePort();
                 try{using var udp=new UdpClient(new IPEndPoint(IPAddress.Loopback,p));}catch(SocketException){continue;}
@@ -64,6 +73,8 @@ internal static partial class Tests
         var (ours,theirs)=(await Pair(),await Pair());
         string psk=Key(),strong=Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),short_=Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
 
+        // It has to stay silent.
+        const string Stranger="Hysteria2 with another certificate than pinned";
         var list=new List<Protocol>();
         void Sing(string name,Func<int,string> link,object inbound,bool udp=true)
         {
@@ -94,6 +105,13 @@ internal static partial class Tests
         Sing("Shadowsocks 2022 AES-128",p=>"ss://"+B64("2022-blake3-aes-128-gcm:"+short_)+"@s3.example.org:"+p,new {type="shadowsocks",method="2022-blake3-aes-128-gcm",password=short_});
         Sing("Hysteria2 with a mask and a port range",p=>$"hysteria2://pa%3Ass@h.example.org:{p},{p}-{p}/?sni=h.example.org&obfs=salamander&obfs-password=mask",
             new {type="hysteria2",users=new[]{new {password="pa:ss"}},obfs=new {type="salamander",password="mask"},tls=Tls("h3")});
+        string pinned="&insecure=1&pinSHA256="+string.Join(':',Convert.ToHexString(SHA256.HashData(certificate.RawData)).Chunk(2).Select(c=>new string(c)));
+        Sing("Hysteria2 with a pinned certificate",p=>$"hysteria2://pa%3Ass@hp.example.org:{p}/?sni=hp.example.org"+pinned,
+            new {type="hysteria2",users=new[]{new {password="pa:ss"}},tls=Tls("h3")});
+        Sing("Hysteria2 with a pin, a mask and a port range",p=>$"hy2://pa%3Ass@hq.example.org:{p},{p}-{p}/?sni=hq.example.org&obfs=salamander&obfs-password=mask"+pinned,
+            new {type="hysteria2",users=new[]{new {password="pa:ss"}},obfs=new {type="salamander",password="mask"},tls=Tls("h3")});
+        Sing(Stranger,p=>$"hysteria2://pa%3Ass@hx.example.org:{p}/?sni=hx.example.org&insecure=1&pinSHA256="+new string('A',64),
+            new {type="hysteria2",users=new[]{new {password="pa:ss"}},tls=Tls("h3")});
         Sing("Hysteria",p=>$"hysteria://h1.example.org:{p}?protocol=udp&auth=secret&peer=h1.example.org&upmbps=50&downmbps=100&obfs=xplus&obfsParam=mask&alpn=hysteria",
             new {type="hysteria",up_mbps=100,down_mbps=50,obfs="mask",users=new[]{new {auth_str="secret"}},tls=Tls("hysteria")});
         Sing("TUIC",p=>$"tuic://{Id}:secret@u.example.org:{p}?sni=u.example.org&congestion_control=bbr&udp_relay_mode=native&alpn=h3",
@@ -129,7 +147,7 @@ internal static partial class Tests
         });
 
         var nodes=list.Select(p=>SubscriptionParser.Parse(p.Link).Selected).ToArray();
-        Check(nodes.Zip(list).All(x=>x.First.NeedsRelay==x.Second.Xray || x.Second.Name.Contains("split hello")),"each server gets its engine");
+        Check(nodes.Zip(list).All(x=>x.First.NeedsRelay==x.Second.Xray || x.Second.Name.Contains("split hello") || x.Second.Name.Contains("pin")),"each server gets its engine");
         var profile=new Profile{Default=Route.Direct,Node=nodes[0],Rules=[..nodes.Select((n,i)=>Rule.Create("Check "+i,Place(i),Route.Vpn))]};
         for(int i=0;i<nodes.Length;i++){string id=Profile.NodeKey(nodes[i]);profile.Pins[id]=nodes[i];profile.Rules[i].ServerId=id;}
         var relay=Relay.Create();int input=Port();
@@ -152,6 +170,11 @@ internal static partial class Tests
         for(int i=0;i<list.Count;i++)
         {
             var timer=Stopwatch.StartNew();
+            if(list[i].Name==Stranger)
+            {
+                Check(!await Echo(input,Place(i),port,origin) && !await EchoUdp(input,Place(i),port,i),"nothing goes to a server with another certificate");
+                continue;
+            }
             bool tcp=await Echo(input,Place(i),port,origin),udp=!list[i].Udp || await EchoUdp(input,Place(i),port,i);
             Console.WriteLine($"{(tcp&&udp?"OK":"NO")}  {list[i].Name}: TCP {(tcp?"yes":"NO")}, UDP {(!list[i].Udp?"not in this protocol":udp?"yes":"NO")}, {timer.ElapsedMilliseconds} ms");
             if(!tcp || !udp)failed.Add(list[i].Name);
@@ -161,7 +184,7 @@ internal static partial class Tests
         stop.Cancel();await answers;
         foreach(var (name,child) in new[]{("server sing-box",singServer),("server Xray",xrayServer),("Xray",sidecar),("sing-box",core)})
             if(failed.Count>0 && child.Error!="")Console.WriteLine(name+": "+child.Error);
-        Check(failed.Count==0,"real traffic of "+list.Count+" kinds of servers"+(failed.Count==0?"":", without "+string.Join(", ",failed)));
+        Check(failed.Count==0,"real traffic of "+(list.Count-1)+" kinds of servers"+(failed.Count==0?"":", without "+string.Join(", ",failed)));
         Check(!stranger,"nothing arrives without a server");
     }
     static JsonNode DeepCopy(this object node)=>((JsonNode)node).DeepClone();

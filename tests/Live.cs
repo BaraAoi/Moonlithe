@@ -138,11 +138,11 @@ internal static partial class Tests
                 async Task Tab(){PostMessage(handle,0x100,9,0x000F0001);PostMessage(handle,0x101,9,unchecked((nint)0xC00F0001));await Task.Delay(120);}
                 string Last()=>InputManager.Current.MostRecentInputDevice?.GetType().BaseType?.Name??"none";
                 w.NavServer.Focus();await Tab();
-                Check(w.NavEngines.IsKeyboardFocused && FocusRing.GetShown(w.NavEngines),"Tab moves the focus and shows the outline, last input "+Last());
+                Check(w.NavLinks.IsKeyboardFocused && FocusRing.GetShown(w.NavLinks),"Tab moves the focus and shows the outline, last input "+Last());
                 // Windows sends clicks only from the real pointer. WPF stores the device in the same way on every press.
                 typeof(InputManager).GetProperty("MostRecentInputDevice")!.GetSetMethod(true)!.Invoke(InputManager.Current,[Mouse.PrimaryDevice]);
                 w.NavCheck.Focus();
-                Check(w.NavCheck.IsKeyboardFocused && !FocusRing.GetShown(w.NavCheck) && !FocusRing.GetShown(w.NavEngines),"a click moves the focus and shows no outline, last input "+Last());
+                Check(w.NavCheck.IsKeyboardFocused && !FocusRing.GetShown(w.NavCheck) && !FocusRing.GetShown(w.NavLinks),"a click moves the focus and shows no outline, last input "+Last());
                 await Tab();
                 Check(w.NavSettings.IsKeyboardFocused && FocusRing.GetShown(w.NavSettings),"Tab after a click shows the outline again, last input "+Last());
             }
@@ -264,10 +264,13 @@ internal static partial class Tests
                 await Until(()=>w.TelegramStatus.Text=="Выключен","switched off");
                 w.TelegramSwitch.IsChecked=true;Click(w.TelegramSwitch);
                 await Until(()=>w.TelegramStatus.Text.StartsWith("Работает"),"switched on again");
+                // Only the copy of this test: the user may have another one.
+                int Own()=>Process.GetProcessesByName("TgWsProxy").Count(p=>{try{return p.MainModule?.FileName.StartsWith(engines,StringComparison.OrdinalIgnoreCase)==true;}catch(Exception e) when(e is System.ComponentModel.Win32Exception or InvalidOperationException){return false;}});
+                Check(Own()>0,"the downloaded proxy itself is running");
                 var timer=Stopwatch.StartNew();
                 var closed=new TaskCompletionSource();w.Closed+=(_,_)=>closed.SetResult();
                 w.Close();await closed.Task;
-                Check(Process.GetProcessesByName("TgWsProxy").Length==0,$"proxy closed with the window ({timer.ElapsedMilliseconds} ms)");
+                Check(Own()==0,$"proxy closed with the window ({timer.ElapsedMilliseconds} ms)");
                 Check(new EngineStore(engines).Settings is {TelegramOn:true,Telegram.Ready:true},"will start with Moonlithe next time");
             }
             catch(Exception e){error=e;}

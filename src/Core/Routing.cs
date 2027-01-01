@@ -77,7 +77,7 @@ internal static class Routing
             route.Add(new {process_path_regex=new[]{@"(?i)(^|[\\/])(ciadpi|sing-box|xray)\.exe$"},action="route",outbound="direct"});
             route.Add(new {port=53,action="hijack-dns"});
             route.Add(new {ip_is_private=true,action="route",outbound="direct"});
-            route.Add(new {ip_cidr=new[]{"169.254.0.0/16","224.0.0.0/4","255.255.255.255/32","fe80::/10","ff00::/8"},action="route",outbound="direct"});
+            route.Add(new {ip_cidr=new[]{"169.254.0.0/16","224.0.0.0/4","240.0.0.0/4","fe80::/10","ff00::/8"},action="route",outbound="direct"});
         }
         route.Add(new {action="sniff",sniffer=new[]{"tls","http","quic"},timeout="350ms"});
         dnsRules.Add(new {domain_suffix=new[]{"local","lan","home.arpa","in-addr.arpa","ip6.arpa"},action="route",server="system-dns"});
@@ -169,6 +169,6 @@ internal static class Routing
             inbounds=new[]{input},outbounds=outputs,endpoints,
             route=new {auto_detect_interface=proxyOnlyPort==0,default_domain_resolver="plain-doh",rules=route,final="direct"}
         });
-        return board!=null && node!=null?board.Attach(config):config;
+        return board!=null?board.Attach(config):config;
     }
 }

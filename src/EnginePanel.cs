@@ -14,7 +14,19 @@ public sealed class EnginePanel : StackPanel
         Action=new(){Visibility=Visibility.Collapsed,Margin=new Thickness(12,0,0,0),VerticalAlignment=VerticalAlignment.Center};
     internal readonly TextBlock Status=new();
     readonly ProgressBar bar=new(){Maximum=1,Visibility=Visibility.Collapsed,Margin=new Thickness(0,10,0,0)};
+    readonly DockPanel top=new(),low=new(){Margin=new Thickness(0,10,0,0),MinHeight=36};
     CancellationTokenSource? cancel;
+    // For a program with one source: no link, everything in one line.
+    public bool Plain
+    {
+        set
+        {
+            if(!value || !Children.Contains(top))return;
+            Children.Remove(top);top.Children.Remove(Check);
+            Check.VerticalAlignment=VerticalAlignment.Center;Check.Margin=new Thickness(12,0,0,0);
+            DockPanel.SetDock(Check,Dock.Right);low.Children.Insert(0,Check);low.Margin=default;
+        }
+    }
     // What the last check has found for the link in the field.
     internal (Release Release,ReleaseAsset Asset)? Found {get;private set;}
     internal bool Working=>cancel!=null;
@@ -31,8 +43,8 @@ public sealed class EnginePanel : StackPanel
         sign.SetResourceReference(Glyph.ForegroundProperty,"Muted");
         Link.Padding=new Thickness(32,0,10,0);
         field.Children.Add(Link);field.Children.Add(sign);
-        var top=new DockPanel();DockPanel.SetDock(Check,Dock.Right);top.Children.Add(Check);top.Children.Add(field);
-        var low=new DockPanel{Margin=new Thickness(0,10,0,0),MinHeight=36};DockPanel.SetDock(Action,Dock.Right);low.Children.Add(Action);low.Children.Add(Status);
+        DockPanel.SetDock(Check,Dock.Right);top.Children.Add(Check);top.Children.Add(field);
+        DockPanel.SetDock(Action,Dock.Right);low.Children.Add(Action);low.Children.Add(Status);
         Children.Add(top);Children.Add(low);Children.Add(bar);
         Check.Click+=(_,_)=>Checked?.Invoke();
         Action.Click+=(_,_)=>{if(cancel!=null)cancel.Cancel();else Accepted?.Invoke();};

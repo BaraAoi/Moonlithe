@@ -29,6 +29,7 @@
             <StackPanel>
                 <Button x:Name="NavRules" Style="{StaticResource Nav}" Click="Navigate" Tag="0" Content="Маршруты" local:Glyph.Of="arrow-left-right"/>
                 <Button x:Name="NavServer" Style="{StaticResource Nav}" Click="Navigate" Tag="1" Content="Сервер VPN" local:Glyph.Of="server"/>
+                <Button x:Name="NavLinks" Style="{StaticResource Nav}" Click="Navigate" Tag="5" Content="Подключения" local:Glyph.Of="link"/>
                 <Button x:Name="NavEngines" Style="{StaticResource Nav}" Click="Navigate" Tag="4" local:Glyph.Of="package" AutomationProperties.Name="Движки">
                     <StackPanel Orientation="Horizontal"><TextBlock Text="Движки"/><Ellipse x:Name="UpdateDot" Width="7" Height="7" Margin="9,2,0,0" Fill="{DynamicResource Mark}" Visibility="Collapsed" ToolTip="Есть обновление"/></StackPanel>
                 </Button>
@@ -96,6 +97,24 @@
                   <StackPanel x:Name="Rows" Margin="10,0,8,0"/>
               </ScrollViewer>
           </Border>
+      </Grid>
+      <!-- Who talks to whom right now, and one click for a rule. -->
+      <Grid x:Name="LinksPage" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+          <DockPanel Margin="0,0,8,14">
+              <Grid DockPanel.Dock="Right" Width="226" Margin="16,0,0,0" VerticalAlignment="Center">
+                <TextBox x:Name="LinkFind" Padding="33,0,8,0" FontSize="13" TextChanged="FindLink" AutomationProperties.Name="Поиск сайта или программы"/>
+                <local:Glyph Kind="search" Width="15" Height="15" HorizontalAlignment="Left" Margin="12,0,0,0" Foreground="{StaticResource Muted}"/>
+                <TextBlock Text="Сайт или программа" x:Name="LinkHint" FontSize="13" Margin="36,0,0,0" Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
+              </Grid>
+              <TextBlock x:Name="LinksNote" Style="{StaticResource Note}" VerticalAlignment="Center"/>
+          </DockPanel>
+          <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0,4,0,4" Margin="0,0,8,0">
+              <ScrollViewer x:Name="LinkScroll" Style="{StaticResource Scroller}" PanningMode="VerticalOnly">
+                  <StackPanel x:Name="Links" Margin="10,0,8,0"/>
+              </ScrollViewer>
+          </Border>
+          <TextBlock x:Name="NoLinks" Grid.Row="1" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="12,40,12,0" VerticalAlignment="Top" Visibility="Collapsed"/>
       </Grid>
       <ScrollViewer x:Name="ServerPage" Margin="0,0,-7,0" Visibility="Collapsed" Style="{StaticResource Scroller}">
         <StackPanel Margin="0,0,15,0">
@@ -179,18 +198,6 @@
             </Border>
             <Border Style="{StaticResource Card}" Margin="0,15,0,0">
               <StackPanel>
-                <TextBlock Text="Яндекс и ANANTA" Style="{StaticResource H2}"/>
-                <TextBlock Style="{StaticResource Note}" Margin="0,7,0,12" Text="Проверим поиск по слову test и сайт ANANTA в чистом WebView2. Отдельное окно Edge использует выбранный сервер подписки только для двух шаблонов. Оно не меняет настройки Windows."/>
-                <WrapPanel>
-                  <Button x:Name="SiteButton" Click="CheckSites" Content="Проверить сайты" Margin="0,0,8,4"/>
-                  <Button Click="AddSites" Content="Добавить правила VPN" Margin="0,0,8,4"/>
-                  <Button Click="OpenSites" Content="Открыть в отдельном Edge" Margin="0,0,0,4" local:Glyph.Of="external"/>
-                </WrapPanel>
-                <TextBlock x:Name="SiteStatus" Style="{StaticResource Note}" Visibility="Collapsed" Margin="0,8,0,0"/>
-              </StackPanel>
-            </Border>
-            <Border Style="{StaticResource Card}" Margin="0,15,0,0">
-              <StackPanel>
                 <TextBlock Text="Какое правило сработает?" Style="{StaticResource H2}"/>
               <TextBlock Style="{StaticResource Note}" Margin="0,6,0,17" Text="Прогноз по сохранённым правилам. Можно указать только один параметр. Проверка не открывает сайт."/>
               <Grid>
@@ -252,7 +259,16 @@
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
             <StackPanel>
-              <CheckBox x:Name="UpdateOption" Content="Проверять обновления раз в день" Click="UpdateOptionClick"/>
+              <DockPanel Margin="0,0,0,10">
+                <Image Source="Moonlithe.ico" Width="42" Height="42" Margin="0,0,14,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Border DockPanel.Dock="Right" Style="{StaticResource Pill}" Margin="12,0,0,0"><TextBlock x:Name="AppVersion" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Muted}"/></Border>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="Moonlithe" Style="{StaticResource H2}"/>
+                  <TextBlock Text="Сама программа с её движками VPN" Foreground="{StaticResource Muted}" FontSize="12.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DockPanel>
+              <local:EnginePanel x:Name="AppPanel" Plain="True"/>
+              <CheckBox x:Name="UpdateOption" Content="Проверять обновления раз в день" Click="UpdateOptionClick" Margin="0,14,0,0"/>
               <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="Обновления ставятся только по кнопке. Подойдёт ссылка на репозиторий, релиз или файл релиза GitHub. Каждый файл сверяется с SHA-256 из GitHub до установки и перед запуском."/>
             </StackPanel>
           </Border>
@@ -266,6 +282,15 @@
                <CheckBox x:Name="TrayOption" Content="При закрытии сворачивать в трей" Click="OptionsClick"/>
                <CheckBox x:Name="StartupOption" Content="Открывать Ice Beta в трее при входе в Windows" Click="OptionsClick" Margin="0,16,0,0"/>
                <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="Для включения правил zapret и TUN нужны права администратора Windows."/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+            <StackPanel>
+               <TextBlock Style="{StaticResource H2}" Text="Если VPN оборвался" Margin="0,0,0,18"/>
+               <CheckBox x:Name="FailoverOption" Content="Переходить на другой сервер, если текущий не отвечает" Click="OptionsClick"/>
+               <TextBlock Style="{StaticResource Note}" Text="Работает при автовыборе. Выбранные страна и подписка сохраняются, сервер, выбранный вручную, не меняется." Margin="0,5,0,14"/>
+               <CheckBox x:Name="GuardOption" Content="Закрывать все соединения, пока VPN не вернётся" Click="OptionsClick"/>
+               <TextBlock Style="{StaticResource Note}" Text="Защита от утечки. Если движок VPN остановится, наружу не выйдет ничего, включая прямые подключения. Локальная сеть работает. Открыть всё сразу можно, выключив правила." Margin="0,5,0,0"/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">

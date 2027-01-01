@@ -52,6 +52,7 @@ internal sealed record Relay(int Port,string Key)
             case "vless":settings["id"]=n.Uuid;settings["flow"]=n.Flow;settings["encryption"]=n.Encryption??"none";break;
             case "vmess":settings["id"]=n.Uuid;settings["security"]=n.Cipher!;break;
             case "trojan":settings["password"]=n.Secret!;break;
+            case "hysteria2":return Hysteria(n);
             default:throw new InvalidDataException("Неподдерживаемое сочетание параметров.");
         }
         Dictionary<string,object> stream=new()
@@ -92,6 +93,15 @@ internal sealed record Relay(int Port,string Key)
         if(n.Mask!=null)stream["finalmask"]=new {tcp=XraySettings.Masks(JsonNode.Parse(n.Mask))};
         else if(n.Fragment)stream["finalmask"]=new {tcp=new[]{new {type="fragment",settings=new {packets="tlshello",length="10-20",delay="0"}}}};
         return new {tag=Name(n),protocol=n.Type,settings,streamSettings=stream};
+    }
+    static object Hysteria(VpnNode n)
+    {
+        var masks=new List<object>();
+        if(n.Obfs!=null)masks.Add(new {type="salamander",settings=new {password=n.Obfs}});
+        if(n.Ports!=null)masks.Add(new {type="udphop",settings=new {mode="intervalLocal,intervalRemote",interval="30",remotePorts=n.Ports.Replace(':','-')}});
+        return new {tag=Name(n),protocol="hysteria",settings=new {version=2,address=n.Host,port=n.Port},streamSettings=new {
+            network="hysteria",security="tls",sockopt=new {domainStrategy="UseIP"},hysteriaSettings=new {version=2,auth=n.Secret},
+            tlsSettings=new {serverName=n.Sni,alpn=(n.Alpn??"h3").Split(','),pinnedPeerCertSha256=n.Pin},finalmask=new {udp=masks}}};
     }
 }
 

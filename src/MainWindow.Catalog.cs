@@ -6,52 +6,6 @@ namespace Moonlithe;
 
 public partial class MainWindow
 {
-    internal static List<Rule> BrowserRules()=>Catalog.Services.Where(s=>s.Name is "Яндекс" or "ANANTA")
-        .Select(s=>Rule.Create(s.Name,s.Sites,Route.Vpn)).ToList();
-
-    void OpenSites(object sender,RoutedEventArgs e)
-    {
-        if(preview)return;
-        try{Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--edge"){UseShellExecute=false})?.Dispose();}
-        catch(Exception){Error("Не удалось открыть отдельное окно Edge.");}
-    }
-
-    async void CheckSites(object sender,RoutedEventArgs e)
-    {
-        if(preview)return;
-        int version=networkVersion;
-        SiteStatus.Visibility=Visibility.Visible;SiteButton.IsEnabled=false;
-        SiteStatus.Foreground=Brush("Muted");
-        SiteStatus.Text="Проверяю страницы, скрипты и стили…";
-        try
-        {
-            var results=await SiteCheck.Run(0,lifetime.Token);
-            if(version!=networkVersion){SiteStatus.Text="Маршруты изменились. Повтори проверку.";return;}
-            SiteStatus.Foreground=Brush(results.All(r=>r.Success)?"Mint":"Warn");
-            SiteStatus.Text=string.Join("\n",results.Select(r=>r.ToString()))+
-                "\nПроверены ресурсы страниц. Вход в аккаунт и воспроизведение видео не проверялись.";
-        }
-        catch(Exception){SiteStatus.Foreground=Brush("Warn");SiteStatus.Text="Проверка прервана. Проверь установку Microsoft Edge WebView2.";}
-        finally{SiteButton.IsEnabled=true;}
-    }
-
-    void AddSites(object sender,RoutedEventArgs e)
-    {
-        if(!HasVpn && !preview){Error("Сначала подключи сервер VPN.");return;}
-        try
-        {
-            var p=settings.Profile(false);
-            var claimed=p.Rules.SelectMany(r=>r.Targets()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var sites=BrowserRules();
-            if(sites.SelectMany(r=>r.Domains).Any(claimed.Contains))
-                throw new InvalidDataException("Часть адресов уже есть в правилах. Отредактируй их в «Маршрутах» или добавь недостающие через «Добавить».");
-            p.Rules.InsertRange(0,sites);
-            settings.Rules=p.Validated().Rules;
-            ShowPage(0);FindBox.Clear();ListScroll.ScrollToTop();Changed();
-        }
-        catch(InvalidDataException ex){Error(ex.Message);}
-    }
-
     internal static void AssignMedia(Profile profile)
     {
         var discord=profile.Rules.FirstOrDefault(r=>r.Domains.Contains("discord.com") &&

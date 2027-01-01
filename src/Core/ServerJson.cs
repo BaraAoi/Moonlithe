@@ -115,7 +115,7 @@ internal static class ServerJson
                 obfs=Str(mask,"settings","password");
             }
             return ServerLinks.Complete(new VpnNode{Kind="hysteria2",Host=Str(settings,"address"),Port=Port(settings,"port"),Secret=Str(stream,"hysteriaSettings","auth"),
-                Sni=Str(tls,"serverName"),Insecure=Yes(tls,"allowInsecure"),Alpn=Many(Child(tls,"alpn")),Obfs=obfs},name,index);
+                Sni=Str(tls,"serverName"),Insecure=Yes(tls,"allowInsecure"),Alpn=Many(Child(tls,"alpn")),Obfs=obfs,Pin=Str(tls,"pinnedPeerCertSha256")},name,index);
         }
         bool nested=Child(settings,"servers").ValueKind==JsonValueKind.Array;
         var target=nested?Single(Child(settings,"servers")):settings;
@@ -212,6 +212,7 @@ internal static class ServerJson
             n.Secret=Str(o,"auth-str") is ""?Str(o,"auth_str"):Str(o,"auth-str");n.Obfs=Str(o,"obfs");
             n.Up=ServerLinks.Speed(Str(o,"up"));n.Down=ServerLinks.Speed(Str(o,"down"));
         }
+        if(type=="hysteria2")n.Pin=Str(o,"fingerprint");
         if(type=="hysteria2" && Str(o,"obfs") is var obfs && obfs!="")n.Obfs=obfs=="salamander"?Str(o,"obfs-password"):throw Bad();
         if(type=="vmess"){n.Cipher=Str(o,"cipher") is ""?"auto":Str(o,"cipher");n.AlterId=Str(o,"alterId")==""?0:Port(o,"alterId");}
         if(type is "socks" or "http"){n.User=Str(o,"username");if(type=="socks" && !n.Plain)throw Bad();}

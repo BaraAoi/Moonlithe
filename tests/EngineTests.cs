@@ -164,7 +164,15 @@ internal static partial class Tests
         Check(state.ForgetMissingStrategies() && state.DpiStrategy==Strategies.Auto && state.Rules[0].Strategy==Strategies.Auto && state.Rules[1].Strategy=="ALT7","only missing strategies return to automatic");
         state.DpiStrategy="ALT99";
         Check(EnginePlan.Create(state.Profile()).Label=="ALT99","new strategy in the plan");
-        using(new Zapret.Verified())Check(true,"files of the new release verified");
+        string held=Path.Combine(installed.Root,"lua","blobs.lua");
+        using(new Zapret.Verified())
+        {
+            bool blocked=false;try{File.AppendAllText(held,"x");}catch(IOException){blocked=true;}
+            Check(blocked,"files of the new release are verified and cannot be changed meanwhile");
+        }
+        byte[] right=File.ReadAllBytes(held);File.AppendAllText(held,"x");
+        Throws(()=>new Zapret.Verified().Dispose(),"a changed file of the new release is found");
+        File.WriteAllBytes(held,right);
         Zapret.Use(null);
         Check(Strategies.Names.Contains("ALT12") && !Strategies.Names.Contains("ALT99"),"back to the built-in release");
 
@@ -227,8 +235,13 @@ internal static partial class Tests
         File.WriteAllText(config,"""{"host":"127.0.0.1","port":70000,"secret":"x"}""");
         Check(proxy.Read()==null,"broken address is not offered to Telegram");
         Throws(()=>proxy.Prepare(),"settings of the program are never overwritten");
-        File.WriteAllText(config,JsonSerializer.Serialize(new{host="0.0.0.0",port=2000,secret=made.Secret}));
-        Check(proxy.Read()?.Link.Contains("server=127.0.0.1&port=2000")==true,"address follows the settings of the program");
-        if(!proxy.External)await Refused(()=>proxy.Start(new string('A',64),CancellationToken.None),"changed program is not started");
+        // The start below refuses a busy port first, so a fixed number would depend on the other programs of this computer.
+        int port=Engines.FreePort();
+        File.WriteAllText(config,JsonSerializer.Serialize(new{host="0.0.0.0",port,secret=made.Secret}));
+        Check(proxy.Read()?.Link.Contains($"server=127.0.0.1&port={port}&")==true,"address follows the settings of the program");
+        // The user's own copy, if it runs now, stops the start even earlier.
+        bool external=proxy.External;Exception? stop=null;
+        try{await proxy.Start(new string('A',64),CancellationToken.None);}catch(Exception e) when(e is InvalidDataException or InvalidOperationException){stop=e;}
+        Check((stop is InvalidDataException || stop!=null && (external || proxy.External)) && !proxy.Running,"changed program is not started");
     }
 }
