@@ -3,8 +3,19 @@ using System.Windows.Threading;
 
 namespace Moonlithe;
 
+public static class Edition
+{
+    public const string Name="Moonlithe Ice Beta";
+    public static string Version {get;}=FileVersionInfo.GetVersionInfo(typeof(Edition).Assembly.Location).ProductVersion!;
+    public static string Title=>Name+" "+Version;
+}
+
 internal static class Program
 {
+    const string Desktop=@"Local\Moonlithe.Desktop",Updating=@"Local\Moonlithe.Updating";
+    // Another version answers under another name, so its window is not taken for this one.
+    static string Running=>@"Local\Moonlithe.Ice."+Edition.Version;
+
     static int ShowSubscriptions()
     {
         using var editor=new Mutex(true,SubscriptionStore.EditorLock,out bool available);
@@ -17,12 +28,30 @@ internal static class Program
             return 0;
         }
         var manager=new App();manager.InitializeComponent();
+        new SubscriptionStore().Adopt();
         var dialog=new SubscriptionWindow();
         var waiter=ThreadPool.RegisterWaitForSingleObject(show,(_,_)=>dialog.Dispatcher.BeginInvoke(()=>{
             if(dialog.WindowState==WindowState.Minimized)dialog.WindowState=WindowState.Normal;
             dialog.Activate();
         }),null,-1,false);
         try{return manager.Run(dialog);}finally{waiter.Unregister(null);}
+    }
+
+    // The new version replaces the files of the one that is closing, see Updater.
+    static int Update(string target,string pid,string mode)
+    {
+        string? problem;
+        // Until the files are in place no other start may take the place of the old window: it would run a mixed version.
+        using(new Mutex(false,Desktop))
+        using(new EventWaitHandle(false,EventResetMode.ManualReset,Updating))
+        try{problem=Updater.Serve(AppContext.BaseDirectory,target,int.Parse(pid),TimeSpan.FromMinutes(2)).GetAwaiter().GetResult();}
+        catch(Exception e) when(e is InvalidDataException or ArgumentException or FormatException or OverflowException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {return 2;}
+        if(problem!=null)MessageBox.Show("Обновление не установлено, работает прежняя версия.\n\n"+problem,"Moonlithe",MessageBoxButton.OK,MessageBoxImage.Warning);
+        var start=new ProcessStartInfo(Path.Combine(target,"Moonlithe.exe")){UseShellExecute=false,WorkingDirectory=target};
+        if(problem==null){start.ArgumentList.Add("--updated");start.ArgumentList.Add(mode);}
+        try{Process.Start(start)?.Dispose();return problem==null?0:1;}
+        catch(System.ComponentModel.Win32Exception e){MessageBox.Show(e.Message,"Moonlithe",MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
     }
 
     [STAThread]
@@ -32,17 +61,8 @@ internal static class Program
             return Session.Serve(args[1],pid).GetAwaiter().GetResult();
 
         if(args is ["--subscriptions"])return ShowSubscriptions();
-        if(args is ["--edge"])
-        {
-            try{return EdgeSites.Run();}
-            catch(Exception e)
-            {
-                MessageBox.Show(e is InvalidOperationException?Engines.Brief(e.Message):"Не удалось открыть отдельное окно. Проверь подписку.",
-                    "Moonlithe · Edge",MessageBoxButton.OK,MessageBoxImage.Warning);
-                return 1;
-            }
-        }
-
+        if(args is ["--update",_,_,"rules" or "window"])return Update(args[1],args[2],args[3]);
+        bool updated=args is ["--updated",_];
         // Explicit handover only. Wait for the user to exit the old UI. Never
         // kill a process, alter its settings, or start a second network worker.
         bool resume=args is ["--resume-after",_];
@@ -57,14 +77,20 @@ internal static class Program
             }
             catch(ArgumentException){return 2;}
         }
-        using var mutex=new Mutex(true,@"Local\Moonlithe.Desktop",out bool first);
+        using var mutex=new Mutex(true,Desktop,out bool first);
         using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Moonlithe.Show");
         if(!first)
         {
-            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(@"Local\Moonlithe.HasYouTubeCheck",out var _))
+            if(EventWaitHandle.TryOpenExisting(Updating,out var other))
             {
-                MessageBox.Show("Запущена предыдущая версия Moonlithe. Для перехода на 0.5.2 выбери «Выйти» в меню значка старой версии в трее и снова запусти этот файл. При выходе старые правила отключатся.",
-                    "Moonlithe 0.5.2",MessageBoxButton.OK,MessageBoxImage.Information);
+                other.Dispose();
+                if(!args.Contains("--tray"))MessageBox.Show("Moonlithe обновляется. Окно откроется само через несколько секунд.",Edition.Title,MessageBoxButton.OK,MessageBoxImage.Information);
+                return 0;
+            }
+            if(!args.Contains("--tray") && !EventWaitHandle.TryOpenExisting(Running,out var _))
+            {
+                MessageBox.Show("Уже работает другая версия Moonlithe. Подключение сохранено.\n\nДля перехода на "+Edition.Version+" выбери «Выйти» в меню значка Moonlithe в трее и снова запусти этот файл. При выходе VPN отключится.",
+                    Edition.Title,MessageBoxButton.OK,MessageBoxImage.Information);
                 return 0;
             }
             show.Set();return 0;
@@ -73,14 +99,22 @@ internal static class Program
         using var strategies=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasStrategySelection");
         using var rtc=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasRtcProbe");
         using var modules=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasModules");
-        using var youtube=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Moonlithe.HasYouTubeCheck");
+        using var ice=new EventWaitHandle(false,EventResetMode.ManualReset,Running);
         try
         {
+            bool returned=new Updater().Mend().GetAwaiter().GetResult();
             var app=new App();app.InitializeComponent();
-            var settings=Vault.Read(Vault.DefaultPath);
-            var main=new MainWindow(settings);
+            // The zapret release comes first: the names of its strategies are checked in the settings.
+            var engines=new EngineStore();
+            string? damaged=engines.UseInstalledZapret();
+            new SubscriptionStore().Adopt();
+            var settings=Vault.ReadBeta(Vault.DefaultPath,Vault.StablePath);
+            var main=new MainWindow(settings,store:engines);
+            if(damaged!=null)main.SetNotice(damaged);
             app.MainWindow=main;
-            if(resume)main.Loaded+=Resume;
+            if(returned)main.SetNotice("Обновление прервалось, возвращена прежняя версия. Перезапусти Moonlithe и попробуй снова.");
+            if(updated)main.SetNotice("Moonlithe обновлена до версии "+Edition.Version+".");
+            if(resume || updated && args[1]=="rules")main.Loaded+=Resume;
             async void Resume(object sender,RoutedEventArgs e)
             {
                 main.Loaded-=Resume;

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Уязвимость
+    url: https://github.com/BaraAoi/Moonlithe/blob/main/SECURITY.md
+    about: Прочитайте, как сообщить о ней закрыто.

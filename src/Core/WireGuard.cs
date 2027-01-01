@@ -15,6 +15,18 @@ public sealed class VpnConfig
     public int Mtu {get;set;}=1380;
     [JsonIgnore] public bool HasV6 => Address.Any(a=>a.Contains(':'));
 
+    // The gateway in the words of sing-box. Some providers mark packets with three reserved bytes.
+    internal object Gateway(string tag,string? reserved=null)
+    {
+        var peer=new Dictionary<string,object> {
+            ["address"]=Endpoint,["port"]=Port,["public_key"]=PublicKey,["persistent_keepalive_interval"]=KeepAlive,
+            ["allowed_ips"]=HasV6 ? new[]{"0.0.0.0/0","::/0"} : new[]{"0.0.0.0/0"}
+        };
+        if(Psk!=null)peer["pre_shared_key"]=Psk;
+        if(reserved!=null)peer["reserved"]=reserved.Split(',').Select(int.Parse).ToArray();
+        return new {type="wireguard",tag,system=false,address=Address,private_key=PrivateKey,mtu=Mtu,peers=new[]{peer},domain_resolver="plain-doh"};
+    }
+
     public static VpnConfig LoadFile(string filename)
     {
         if (new FileInfo(filename).Length > 32768) throw new InvalidDataException("Профиль больше 32 КБ.");

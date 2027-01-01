@@ -1,2 +1,5 @@
 namespace Moonlithe;
-public partial class App : System.Windows.Application { }
+public partial class App : System.Windows.Application
+{
+    static App()=>FocusRing.Enable();
+}

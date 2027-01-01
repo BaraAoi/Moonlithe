@@ -8,7 +8,11 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>Moonlithe</AssemblyName>
     <RootNamespace>Moonlithe</RootNamespace>
-    <Version>0.5.2</Version>
+    <Version>0.5.3-beta.4</Version>
+    <FileVersion>0.5.3.4</FileVersion>
+    <Product>Moonlithe Ice Beta</Product>
+    <AssemblyTitle>Moonlithe Ice Beta</AssemblyTitle>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>Moonlithe.ico</ApplicationIcon>
     <StartupObject>Moonlithe.Program</StartupObject>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
@@ -18,13 +22,16 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" GeneratePathProperty="true"/>
+    <PackageReference Include="ZXing.Net" Version="0.16.11"/>
     <Content Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" Link="engine/WebView2.LICENSE" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" Link="engine/WebView2.NOTICE" CopyToOutputDirectory="PreserveNewest"/>
-    <Content Include="../vendor/sing-box.exe;../vendor/ciadpi.exe;../vendor/*.LICENSE;../vendor/GPL-3.0.txt;../vendor/SOURCES.md" Link="engine/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="../vendor/sing-box.exe;../vendor/ciadpi.exe;../vendor/xray.exe;../vendor/*.LICENSE;../vendor/GPL-3.0.txt;../vendor/SOURCES.md" Link="engine/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../server/setup.sh;../server/README.md" Link="server/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../README.md')"/>
+    <Resource Include="Forest.png" />
     <Resource Include="Moonlithe.ico" />
-    <Resource Include="MoonLro.jpg" />
+    <EmbeddedResource Include="Flags.txt" LogicalName="Flags.txt"/>
+    <EmbeddedResource Include="World.bin" LogicalName="World.bin"/>
     <EmbeddedResource Include="../vendor/zapret.sha256" LogicalName="zapret.sha256"/>
     <EmbeddedResource Include="../.cache/strategies.json" LogicalName="strategies.json"/>
     <EmbeddedResource Include="../.cache/original.json" LogicalName="original.json"/>

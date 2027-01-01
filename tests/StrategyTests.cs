@@ -16,12 +16,6 @@ internal static partial class Tests
         MainWindow.AssignMedia(mediaPlan);
         Check(mediaPlan.Preview("node.discord.media","Discord.exe").Mode==Route.Dpi && mediaPlan.Preview("","other.exe").Mode==Route.Vpn &&
             EnginePlan.Create(mediaPlan).NativeArgs.Contains("--name=DiscordMedia"),"media handover keeps unrelated VPN");
-        var edge=new Profile{Rules=MainWindow.BrowserRules()}.Validated();
-        Check(SiteCheck.IsChallenge("Вы не робот?","https://ya.ru/") &&
-            SiteCheck.IsChallenge("Yandex","https://yandex.ru/showcaptcha") &&
-            !SiteCheck.IsChallenge("Yandex","https://yandex.ru/search/?text=captcha"),"distinguish challenge from search results");
-        Check(edge.Preview("www.anantagame.com","msedge.exe").Mode==Route.Vpn && edge.Preview("ya.ru","msedge.exe").Mode==Route.Vpn &&
-            edge.Preview("notya.ru","msedge.exe").Mode==Route.Direct,"site repair leaves other tabs alone");
         foreach(var name in Strategies.Names)
         {
             modules.OriginalZapret=true;modules.DpiStrategy=name;
@@ -33,7 +27,7 @@ internal static partial class Tests
         var mixed=EnginePlan.Create(modules).NativeArgs;
         Check(mixed.Contains("--name=GooglevideoWS") && mixed.Contains("--name=DiscordVoice") && !mixed.Any(x=>x.Contains("ipset-all")), "split zapret policies");
         var nodes=Demo().Nodes;
-        modules.Vless=nodes[0];
+        modules.Node=nodes[0];
         var first=Rule.Create("App one","editor.exe",Route.Vpn);
         var second=Rule.Create("App two","browser.exe,example.org",Route.Vpn);
         first.ServerId=Profile.NodeKey(nodes[0]);second.ServerId=Profile.NodeKey(nodes[1]);
@@ -42,10 +36,19 @@ internal static partial class Tests
         var cfg=Routing.Build(EnginePlan.Create(modules).Tun,0);
         Check(cfg.Contains("v"+first.ServerId) && cfg.Contains("dns-v"+second.ServerId),"independent nodes with matching domain DNS");
         Throws(()=>modules.ResolvePins([]),"missing assigned node cannot silently change route");
-        foreach(var site in MainWindow.Sites)Check(Rule.Create(site.Name,site.Domains,Route.Dpi).Domains.Length>0,site.Name);
-        foreach(var bundle in MainWindow.Bundles)
+        var listed=Catalog.Services.SelectMany(s=>s.All.Split(',')).ToArray();
+        Check(listed.Length==listed.Distinct(StringComparer.OrdinalIgnoreCase).Count(),"no address is in the catalog twice");
+        Check(Catalog.Services.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()==Catalog.Services.Count(),"names of services differ");
+        // The whole catalog fits into one profile.
+        new Profile{Rules=Catalog.Services.Select(s=>Rule.Create(s.Name,s.All,Route.Direct)).ToList()}.Validated();
+        foreach(var site in Catalog.Services)
         {
-            var sampleRule=Rule.Create(bundle.Name,bundle.Targets,Route.Dpi);
+            var made=Rule.Create(site.Name,site.Sites,Route.Dpi);
+            Check(made.Apps.Length==0 && made.Domains.Length==site.Sites.Split(',').Length,"addresses of "+site.Name);
+        }
+        foreach(var bundle in Catalog.Services.Where(s=>s.Programs!=""))
+        {
+            var sampleRule=Rule.Create(bundle.Name,bundle.All,Route.Dpi);
             sampleRule.Strategy="ALT7";
             var samplePlan=EnginePlan.Create(new Profile{Rules=[sampleRule]});
             Check(sampleRule.Apps.Length>0 && samplePlan.Native && samplePlan.NativeArgs.Any(s=>s.StartsWith("--hostlist-domains=")),
@@ -89,7 +92,7 @@ internal static partial class Tests
                     && (variant!="Mixed" || args.Any(s=>s.StartsWith("--hostlist-exclude-domains=")&&s.Contains("studio.youtube.com"))),"scope "+name+" "+variant);
             }
         }
-        Check(commands.Count>=20,"distinct scoped strategies");
+        Check(commands.Count==24,"every strategy gives its own command line");
         Check(ServiceProbe.ForProfile(p).Length==0,"manual choice skips probing");
         p.DpiStrategy="ALT7 --lua-init=bad";
         Throws(()=>EnginePlan.Create(p),"worker rejects untrusted strategy text");

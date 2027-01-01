@@ -6,7 +6,15 @@ namespace Moonlithe;
 internal static class Zapret
 {
     internal const string Conflict="Уже запущен отдельный zapret. Закрой его перед включением правил Moonlithe.";
-    static readonly string Root=Path.Combine(Engines.Folder,"zapret");
+    // The release the embedded manifest was made from. See build.ps1.
+    internal const string BuiltInVersion="2.0.0",
+        BuiltInSha="D684DD566FF286A4C4FC5615E06455058859F01E98142E2853468A9509AC3D70";
+    static volatile ZapretPackage? package;
+    internal static ZapretPackage? Package=>package;
+    static string Root=>package?.Root??Path.Combine(Engines.Folder,"zapret");
+
+    // Null goes back to the build that comes with Moonlithe. Never while a filter is running.
+    internal static void Use(ZapretPackage? next){package=next;Strategies.Use(next);}
 
     internal static bool IsRunning(int except=0)
     {
@@ -19,23 +27,29 @@ internal static class Zapret
         return false;
     }
 
-    // Hash the full executable, driver, Lua and blob set against an embedded
-    // manifest. Keep read locks through child startup. No user-provided scripts.
+    // Hash the full executable, driver, Lua and blob set against the embedded manifest
+    // or the verified release archive. Keep read locks through child startup.
+    // No user-provided scripts.
     internal sealed class Verified : IDisposable
     {
         readonly List<FileStream> locks=[];
-        public Verified()
+        static IEnumerable<(string Hash,string Path)> Manifest()
+        {
+            using var manifest=new StreamReader(typeof(Zapret).Assembly.GetManifestResourceStream("zapret.sha256")!);
+            while(manifest.ReadLine() is string line)yield return (line[..64],line[66..]);
+        }
+        public Verified():this(Root,package?.Files??Manifest()){}
+        internal Verified(string root,IEnumerable<(string Hash,string Path)> files)
         {
             try
             {
-                using var manifest=new StreamReader(typeof(Zapret).Assembly.GetManifestResourceStream("zapret.sha256")!);
-                while(manifest.ReadLine() is string line)
+                foreach(var (hash,path) in files)
                 {
-                    var path=line[66..];
-                    var file=File.Open(Path.Combine(Root,path),FileMode.Open,FileAccess.Read,FileShare.Read);
+                    var file=File.Open(Path.Combine(root,path),FileMode.Open,FileAccess.Read,FileShare.Read);
                     locks.Add(file);
-                    if(Convert.ToHexString(SHA256.HashData(file))!=line[..64])
-                        throw new InvalidDataException("Проверка SHA-256 не пройдена для "+path+". Распакуй архив Moonlithe заново.");
+                    if(Convert.ToHexString(SHA256.HashData(file))!=hash)
+                        throw new InvalidDataException("Проверка SHA-256 не пройдена для "+path+". "+(root.StartsWith(Engines.Folder,StringComparison.OrdinalIgnoreCase)?
+                            "Распакуй архив Moonlithe заново.":"Скачай zapret заново в разделе «Движки»."));
                 }
             }
             catch {Dispose();throw;}

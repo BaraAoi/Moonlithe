@@ -5,7 +5,6 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using System.ComponentModel;
 using Microsoft.Win32;
-using Forms=System.Windows.Forms;
 
 
 namespace Moonlithe;
@@ -13,10 +12,8 @@ namespace Moonlithe;
 public partial class MainWindow : Window
 {
     readonly Settings settings;
-    readonly Session session=new();
+    internal Session session {get;init;}=new();
     readonly DispatcherTimer watch=new(){Interval=TimeSpan.FromSeconds(2)};
-    readonly Forms.NotifyIcon? tray;
-    readonly Forms.ToolStripMenuItem? trayToggle;
     readonly bool preview;
     bool busy,dirty,exit,closed,external;
     int networkVersion;
@@ -24,28 +21,21 @@ public partial class MainWindow : Window
     string? notice;
     const string StartupKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
 
-    public MainWindow(Settings state,bool renderOnly=false)
+    internal MainWindow(Settings state,bool renderOnly=false,EngineStore? store=null)
     {
         settings=state;preview=renderOnly;
-        InitializeComponent();
+        engines=store??new EngineStore();telegram=new(engines.TelegramFolder);
+        InitializeComponent();Frame.Round(this,Shell);
         InitSubscriptions();
+        InitEngines();
         if(!preview)
         {
             Width=Math.Min(Width,SystemParameters.WorkArea.Width-8);
             Height=Math.Min(Height,SystemParameters.WorkArea.Height-8);
-            var menu=new Forms.ContextMenuStrip();
-            menu.Items.Add("Открыть Moonlithe",null,(_,_)=>Dispatcher.InvokeAsync(Reveal));
-            trayToggle=new Forms.ToolStripMenuItem("Включить правила",null,(_,_)=>Dispatcher.InvokeAsync(async ()=>{
-                if(busy||editingSubscription||Overlay.IsVisible||StrategyOverlay.IsVisible)return;
-                Reveal();await Toggle();
-            }));
-            menu.Items.Add(trayToggle);
-            menu.Items.Add("Выйти",null,(_,_)=>Dispatcher.InvokeAsync(ExitApp));
-            using var stream=Application.GetResourceStream(new Uri("Moonlithe.ico",UriKind.Relative)).Stream;
-            tray=new Forms.NotifyIcon{Text="Moonlithe",Icon=new System.Drawing.Icon(stream),ContextMenuStrip=menu,Visible=true};
-            tray.DoubleClick+=(_,_)=>Dispatcher.InvokeAsync(Reveal);
+            InitTray();
             external=Zapret.IsRunning();
             watch.Tick+=async (_,_)=>{
+                WatchTelegram();
                 if(!busy && page==2 && IsVisible)RefreshVoice();
                 if(!busy && Zapret.IsRunning(session.NativePid)!=external)
                 {
@@ -53,20 +43,19 @@ public partial class MainWindow : Window
                     if(!external && notice==Zapret.Conflict)notice=null;
                     ClearProbe();UpdateStatus();
                 }
-                if(!busy && session.Active && !session.Healthy)
-                {
-                    Busy(true);
-                    await session.Stop(); dirty=false;
-                    SetNotice("Сетевой процесс остановился. Проверь компоненты и включи правила заново.");
-                    tray?.ShowBalloonTip(5000,"Moonlithe","Обработка трафика остановлена.",Forms.ToolTipIcon.Warning);
-                    Busy(false);
-                }
+                if(page==LinksIndex && IsVisible && WindowState!=WindowState.Minimized)_=ReadLinks();
+                await Pulse();
             };
             watch.Start();
         }
         GlobalMode.Chosen+=mode=> {settings.Default=mode;Changed();};
         EditMode.Chosen+=EditRouteOptions;
+        PresetMode.Chosen+=mode=>{EditMode.Set(mode);EditRouteOptions(mode);};
+        if(!preview)try{look=Appearance.Read(Appearance.FileName);}
+        catch(Exception){notice="Не удалось загрузить оформление. Восстановлен стандартный вид.";}
+        ApplyLook(look);
         Refresh();ShowPage(0);
+        Closed+=(_,_)=>{Landscape.Stop();look.Media?.Dispose();};
     }
     Brush Brush(string name)=>(Brush)FindResource(name);
     static Visibility ShowIf(bool value)=>value?Visibility.Visible:Visibility.Collapsed;
@@ -74,13 +63,14 @@ public partial class MainWindow : Window
     {
         GlobalMode.Set(settings.Default);
         RefreshStrategy();
+        GuardOption.IsChecked=settings.LeakGuard;FailoverOption.IsChecked=settings.Failover;
         TrayOption.IsChecked=settings.CloseToTray;StartupOption.IsChecked=settings.StartHidden;AltOption.IsChecked=settings.AlternateDpi;
         Forget.Visibility=ShowIf(settings.Server!=null);
         if(settings.Server==null)
         {
             ServerTitle.Text="Профиль WireGuard не добавлен";
-            ServerInfo.Text="Без сервера можно использовать «Анти-DPI» и «Напрямую». Если включить правила без профиля, подключения с пометкой VPN будут заблокированы.";
-            ServerLink.Content="＋  Подключить сервер";
+            ServerInfo.Text="Без сервера работают «Анти-DPI» и «Напрямую». Подключения с пометкой VPN без него блокируются.";
+            ServerLink.Content="Подключить сервер";
         }
         else try
         {
@@ -97,24 +87,27 @@ public partial class MainWindow : Window
         }
         ShowSubscription();
         Prediction.Text="";CheckResult.Text="";
-        BuildRows();UpdateStatus();
+        BuildRows();DrawLinks();UpdateStatus();
     }
 
     void UpdateStatus()
     {
         bool on=session.Active;
+        if(!on)Calm();
+        bool closed=health?.Blocked==true,trouble=closed||silent!="";
         bool noVpn=!HasVpn && (settings.Default==Route.Vpn||settings.Rules.Any(r=>r.Mode==Route.Vpn));
-        Landscape.Active=on;Landscape.InvalidateVisual();
-        HeroTitle.Text=busy?"Применяем настройки…":on?"Правила включены":"Правила выключены";
-        StatusDot.Fill=busy?Brush("Warn"):on?Brush("Mint"):Brush("Muted");
-        MiniStatus.Text=busy?"Подожди…":on?"Включено":"Выключено";
-        if(tray!=null)tray.Text="Moonlithe  ·  "+MiniStatus.Text;
+        Landscape.Active=on && !closed;
+        HeroTitle.Text=busy?"Применяем настройки…":closed?"VPN недоступен":on?"Правила включены":"Правила выключены";
+        StatusDot.Fill=busy||trouble?Brush("Warn"):on?Brush("Mint"):Brush("Muted");
+        MiniStatus.Text=busy?"Подожди…":closed?"Закрыто до VPN":on?"Включено":"Выключено";
+        if(tray!=null)tray.Text=Edition.Title+"  ·  "+MiniStatus.Text;
         if(trayToggle!=null) trayToggle.Text=on?"Выключить правила":"Включить правила";
         ConnectText.Text=busy?"Подожди…":on?"Выключить":"Включить";
-        Connect.Background=Brush(on?"Mint":"Lilac");
+        // The main colour invites to switch on. Switching off is a quiet button.
+        Connect.Background=on?Ui.Color("#2BFFFFFF"):Brush("Solid");
         int d=settings.Rules.Count(x=>x.Mode==Route.Dpi),v=settings.Rules.Count(x=>x.Mode==Route.Vpn);
         HeroLine.ToolTip=on?session.Label:null;
-        HeroLine.Text=on?(dirty?"Есть изменения, которые нужно применить":$"Активные правила     Анти-DPI  {d}     ·     VPN  {v}")
+        HeroLine.Text=closed?"Соединения закрыты, пока VPN не вернётся":silent!=""?silent:on?(dirty?"Есть изменения, которые нужно применить":$"Активные правила     Анти-DPI  {d}     ·     VPN  {v}")
             :external?"Сеть обрабатывает внешний zapret":"Moonlithe не меняет подключение";
         NoticeText.Text=dirty ? "Изменения сохранены. Перезапусти правила, чтобы они вступили в силу." :
             notice ?? (external?(on?"Запущен ещё один zapret. Другие программы могут влиять на маршруты.":Zapret.Conflict)
@@ -122,7 +115,9 @@ public partial class MainWindow : Window
         ApplyButton.Visibility=ShowIf(dirty);
         ApplyButton.IsEnabled=!busy;
         DismissButton.Visibility=ShowIf(!dirty && notice!=null);
+        bool told=Notice.Visibility==Visibility.Visible;
         Notice.Visibility=ShowIf(NoticeText.Text.Length!=0);
+        if(!told && Notice.Visibility==Visibility.Visible)Motion.Enter(Notice);
         NoticeText.Foreground=Brush((noVpn||external)&&!dirty?"Warn":"Ink");
         ServerLink.Visibility=ShowIf(page!=1);
     }
@@ -132,7 +127,7 @@ public partial class MainWindow : Window
         busy=value;ContentGrid.IsEnabled=!value;ServerLink.IsEnabled=!value;
         UpdateStatus();
     }
-    void SetNotice(string? message){notice=message;UpdateStatus();}
+    internal void SetNotice(string? message){notice=message;UpdateStatus();}
     void Dismiss(object sender,RoutedEventArgs e)=>SetNotice(null);
     void Changed(bool effect=true)
     {
@@ -151,41 +146,36 @@ public partial class MainWindow : Window
                 settings.Rules=old.Rules;settings.Default=old.Default;settings.Server=old.Server;
                 settings.CloseToTray=old.CloseToTray;settings.AlternateDpi=old.AlternateDpi;settings.StartHidden=old.StartHidden;
                 settings.DpiStrategy=old.DpiStrategy;settings.VoiceStun=old.VoiceStun;
+                settings.LeakGuard=old.LeakGuard;settings.Failover=old.Failover;
                 settings.OriginalZapret=old.OriginalZapret;
             }catch{notice="Изменения не сохранены. Проверь доступ к папке настроек.";}
         }
         Refresh();
     }
-    void BuildRows()
+    readonly List<(Rule Rule,string Look,ModePicker Picker,TextBlock Note)> rows=[];
+    void BuildRows(bool icons=false)
     {
         var term=FindBox.Text.Trim();
         FindHint.Visibility=ShowIf(term=="");
-        Rows.Children.Clear();
-        int n=0;
-        foreach(var rule in settings.Rules)
+        var found=settings.Rules.Where(rule=>term.Length==0 || rule.Targets().Append(rule.Name).Any(x=>x.Contains(term,StringComparison.OrdinalIgnoreCase))).ToArray();
+        string Look(Rule rule)=>rule.Name+"\n"+string.Join("\n",rule.Targets());
+        // The same rules keep their rows. A new row would interrupt the highlight and lose the focus.
+        if(!icons && found.Length>0 && rows.Select(r=>(r.Rule,r.Look)).SequenceEqual(found.Select(r=>(r,Look(r)))))
         {
-            if(term.Length>0 && !rule.Targets().Append(rule.Name).Any(x=>x.Contains(term,StringComparison.OrdinalIgnoreCase)))continue;
-            var line=new Border{BorderBrush=Brush("Rim"),BorderThickness=new Thickness(0,n++>0?1:0,0,0),Padding=new Thickness(4,0,2,0), Height=56};
-            var dock=new DockPanel();
-            var edit=new Button{Content="\uE70F",Style=(Style)FindResource("IconButton"),ToolTip="Изменить или удалить правило",Margin=new Thickness(9,0,1,0)};
-            edit.Click+=(_,_)=>OpenEdit(rule);
-            DockPanel.SetDock(edit,Dock.Right);dock.Children.Add(edit);
-            var picker=new ModePicker();picker.Set(rule.Mode);
-            picker.Chosen+=value=>{rule.Mode=value; Changed();};
-            DockPanel.SetDock(picker,Dock.Right);dock.Children.Add(picker);
-            var item=new Button{Background=Brushes.Transparent,Padding=new Thickness(0,4,0,4),Margin=new Thickness(0,2,6,2),
-                HorizontalContentAlignment=HorizontalAlignment.Stretch,ToolTip="Изменить   ·   "+string.Join(", ",rule.Targets().Take(8))};
-            item.Click+=(_,_)=>OpenEdit(rule);
-            var left=new DockPanel();
-            var icon=Ui.Badge(rule.Name);
-            icon.Margin=new Thickness(0,0,12,0);
-            left.Children.Add(icon);
-            var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-            labels.Children.Add(new TextBlock{Text=rule.Name,FontWeight=FontWeights.SemiBold,FontSize=14,TextTrimming=TextTrimming.CharacterEllipsis});
-            labels.Children.Add(new TextBlock{Text=ModuleLabel(rule)+rule.Summary,Margin=new Thickness(0,2,0,0),FontWeight=FontWeights.Normal,
-                FontSize=12,Foreground=Brush("Muted"),TextTrimming=TextTrimming.CharacterEllipsis});
-            left.Children.Add(labels);item.Content=left;dock.Children.Add(item);
-            line.Child=dock;Rows.Children.Add(line);
+            foreach(var row in rows){row.Picker.Set(row.Rule.Mode);row.Note.Text=ModuleLabel(row.Rule)+row.Rule.Summary;}
+            return;
+        }
+        Rows.Children.Clear();rows.Clear();
+        int n=0;
+        foreach(var rule in found)
+        {
+            var line=new RuleRow(rule.Name,rule.Targets()){First=n++==0,Height=layout.Row};
+            line.Picker.Set(rule.Mode);line.Picker.Chosen+=value=>{rule.Mode=value;Changed();};
+            line.Open+=()=>OpenEdit(rule);
+            line.Face.ToolTip="Изменить   ·   "+string.Join(", ",rule.Targets().Take(8));
+            line.Note.Text=ModuleLabel(rule)+rule.Summary;line.Note.Visibility=ShowIf(layout.Details);
+            rows.Add((rule,Look(rule),line.Picker,line.Note));
+            Rows.Children.Add(line);
         }
         if(n==0)Rows.Children.Add(new TextBlock{Text=term.Length==0?"Здесь появятся твои правила. Нажми «Добавить».":"Совпадений нет. Измени запрос или добавь правило.",
             Foreground=Brush("Muted"),HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(12,30,12,30)});
@@ -195,17 +185,21 @@ public partial class MainWindow : Window
     internal void ShowPage(int index)
     {
         page=index;
-        FrameworkElement[] pages=[RulesPage,ServerPage,CheckPage,SettingsPage];
-        Button[] nav=[NavRules,NavServer,NavCheck,NavSettings];
-        string[] titles=["Маршруты","Сервер VPN","Проверка","Настройки"];
+        FrameworkElement[] pages=[RulesPage,ServerPage,CheckPage,SettingsPage,EnginesPage,LinksPage];
+        Button[] nav=[NavRules,NavServer,NavCheck,NavSettings,NavEngines,NavLinks];
+        string[] titles=["Маршруты","Сервер VPN","Проверка","Настройки","Движки","Подключения"];
+        bool moved=pages[page].Visibility!=Visibility.Visible;
         for(int i=0;i<pages.Length;i++)
         {
-            nav[i].Background=i==page?new LinearGradientBrush(Ui.Color("#403461").Color,Ui.Color("#242036").Color,0):Brushes.Transparent;
-            nav[i].Foreground=Brush(i==page?"Lilac":"Muted");
+            Motion.Tint(nav[i],ForegroundProperty,i==page?Ui.Color("#DAD4FF"):Brush("Muted"),IsLoaded);
             pages[i].Visibility=ShowIf(i==page);
         }
+        if(moved)Motion.Enter(pages[page]);
+        int place=((System.Windows.Controls.Panel)NavRules.Parent).Children.IndexOf(nav[page]);
+        Motion.To(NavShift,TranslateTransform.YProperty,place*46,Motion.GlideTime,Motion.Glide,IsLoaded);
         PageTitle.Text=titles[page];ServerLink.Visibility=ShowIf(page!=1);
         if(page==2){Predict();RefreshVoice();}
+        if(page==LinksIndex){links.Clear();Links.Children.Clear();NoLinks.Visibility=Visibility.Collapsed;if(!preview)_=ReadLinks();}
     }
     void Navigate(object sender,RoutedEventArgs e)=>ShowPage(int.Parse((string)((Button)sender).Tag));
     void AddClick(object sender,RoutedEventArgs e)=>OpenEdit(null);
@@ -218,7 +212,7 @@ public partial class MainWindow : Window
         EditMode.Set(rule?.Mode??Route.Dpi);
         InitCatalog(rule);
         RemoveRule.Visibility=ShowIf(editing>=0);
-        Overlay.Visibility=Visibility.Visible;EditName.Focus();
+        Overlay.Visibility=Visibility.Visible;Motion.Pop(Overlay,RuleDialog);ShowForm(rule!=null,false);
     }
     void CancelClick(object sender,RoutedEventArgs e)=>Overlay.Visibility=Visibility.Collapsed;
     void SaveClick(object sender,RoutedEventArgs e)
@@ -296,7 +290,6 @@ public partial class MainWindow : Window
     {
         networkVersion++;
         ServiceResult.Visibility=Visibility.Collapsed;
-        SiteStatus.Visibility=Visibility.Collapsed;
     }
     async void ServiceClick(object sender,RoutedEventArgs e)
     {
@@ -362,8 +355,13 @@ public partial class MainWindow : Window
             try
             {
                 using var key=Registry.CurrentUser.CreateSubKey(StartupKey,true);
-                if(StartupOption.IsChecked==true)key.SetValue("Moonlithe",$"\"{Environment.ProcessPath}\" --tray");
-                else key.DeleteValue("Moonlithe",false);
+                if(StartupOption.IsChecked==true)
+                {
+                    if(key.GetValue("Moonlithe")!=null)
+                        throw new InvalidOperationException("Сначала отключи автозапуск в основной версии Moonlithe.");
+                    key.SetValue(Edition.Name,$"\"{Environment.ProcessPath}\" --tray");
+                }
+                else key.DeleteValue(Edition.Name,false);
             }catch(Exception ex){StartupOption.IsChecked=settings.StartHidden;Error(ex.Message);return;}
         }
         settings.CloseToTray=TrayOption.IsChecked==true;
@@ -371,7 +369,8 @@ public partial class MainWindow : Window
         settings.AlternateDpi=AltOption.IsChecked==true;
         settings.VoiceStun=StunOption.IsChecked==true;
         settings.OriginalZapret=OriginalOption.IsChecked==true;
-        Changed(sender==AltOption || sender==StunOption || sender==OriginalOption);
+        settings.LeakGuard=GuardOption.IsChecked==true;settings.Failover=FailoverOption.IsChecked==true;
+        Changed(sender==GuardOption || sender==AltOption || sender==StunOption || sender==OriginalOption);
     }
     void ExportClick(object sender,RoutedEventArgs e)
     {
@@ -379,7 +378,8 @@ public partial class MainWindow : Window
         if(dlg.ShowDialog(this)!=true)return;
         try
         {
-            if(dlg.FileName.Equals(Vault.DefaultPath,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Выбери другую папку.");
+            if(dlg.FileName.Equals(Vault.DefaultPath,StringComparison.OrdinalIgnoreCase) ||
+                dlg.FileName.Equals(Vault.StablePath,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Выбери другую папку.");
             File.WriteAllText(dlg.FileName,JsonSerializer.Serialize(new{settings.Default,settings.Rules},new JsonSerializerOptions{WriteIndented=true}));
             SetNotice("Правила экспортированы без ключей и данных сервера.");
         }catch(Exception ex){Error(ex.Message);}
@@ -424,10 +424,10 @@ public partial class MainWindow : Window
             else
             {
                 notice=await ApplyWithSelection(plan);
-                if(plan.Vless!=null && videoWarning!=null)notice=notice==null?videoWarning:notice+"\n"+videoWarning;
+                if(plan.Node!=null && videoWarning!=null)notice=notice==null?videoWarning:notice+"\n"+videoWarning;
             }
             external=Zapret.IsRunning(session.NativePid);
-            dirty=false;
+            dirty=false;Calm();
             BuildRows();
         }
         catch(Exception ex)
@@ -444,6 +444,7 @@ public partial class MainWindow : Window
     bool Confirm(string text)=>MessageBox.Show(this,text,"Moonlithe",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
     void KeyHandler(object sender,KeyEventArgs e)
     {
+        if(editor!=null){if(e.Key==Key.Escape){editor.Cancel();e.Handled=true;}return;}
         if(StrategyOverlay.IsVisible)
         {
             if(e.Key==Key.Escape)CloseStrategies(this,e);
@@ -468,7 +469,7 @@ public partial class MainWindow : Window
     {
         if(Shell==null)return;
         Shell.Margin=new Thickness(WindowState==WindowState.Maximized?8:0);
-        MaxButton.Content=WindowState==WindowState.Maximized?"\uE923":"\uE922";
+        Ui.Icon(MaxButton,WindowState==WindowState.Maximized?"copy":"square");
     }
     void CloseButton(object sender,RoutedEventArgs e)=>Close();
     void ExitClick(object sender,RoutedEventArgs e)=>ExitApp();
@@ -478,16 +479,18 @@ public partial class MainWindow : Window
         if(closed||preview)return;
         if(!exit&&settings.CloseToTray){e.Cancel=true;Hide();return;}
         if(busy){e.Cancel=true;return;}
-        if(session.Active)
+        if(session.Active||telegram.Running)
         {
             e.Cancel=true;Busy(true);
-            await session.Stop();closed=true;
+            if(session.Active)await session.Stop();
+            // The program removes its tray icon and temporary files itself, given a few seconds.
+            await telegram.Stop();closed=true;
             _=Dispatcher.InvokeAsync(Close);
         }
     }
     public void Cleanup()
     {
-        watch.Stop();subscriptionTimer.Stop();lifetime.Cancel();session.Dispose();
+        watch.Stop();subscriptionTimer.Stop();updateTimer.Stop();lifetime.Cancel();session.Dispose();telegram.Dispose();
         if(tray!=null){tray.Visible=false;tray.ContextMenuStrip?.Dispose();tray.Icon?.Dispose();tray.Dispose();}
     }
 }

@@ -31,7 +31,7 @@ public partial class MainWindow
 
     void RefreshStrategy()
     {
-        StrategyButton.Content=(settings.DpiStrategy==Strategies.Auto?"Автовыбор":settings.DpiStrategy)+"    ▾";
+        StrategyButton.Content=(settings.DpiStrategy==Strategies.Auto?"Автовыбор":settings.DpiStrategy);
         StunOption.IsChecked=settings.VoiceStun;
         OriginalOption.IsChecked=settings.OriginalZapret;
         OriginalOption.IsEnabled=StrategyButton.IsEnabled=!settings.AlternateDpi;
@@ -45,8 +45,8 @@ public partial class MainWindow
         {
             if((string)button.Tag==settings.DpiStrategy)
             {
-                button.Background=Brush("Lilac");
-                button.Foreground=Brush("Ground");
+                button.Background=Brush("Solid");
+                button.Foreground=System.Windows.Media.Brushes.White;
             }
             else
             {
@@ -58,12 +58,12 @@ public partial class MainWindow
         StrategyList.Children.Clear();
         foreach(string name in Strategies.Names)
         {
-            var button=new Button{Content=name,Tag=name,Margin=new Thickness(3),Padding=new Thickness(6,7,6,7)};
+            var button=new Button{Content=name,Tag=name,Margin=new Thickness(3),Padding=new Thickness(6,0,6,0)};
             Mark(button);
             button.Click+=PickStrategy;
             StrategyList.Children.Add(button);
         }
-        StrategyOverlay.Visibility=Visibility.Visible;
+        StrategyOverlay.Visibility=Visibility.Visible;Motion.Pop(StrategyOverlay,StrategyDialog);
         ShellContent.IsEnabled=false;
         AutomaticDpi.Focus();
     }
@@ -94,7 +94,7 @@ public partial class MainWindow
     {
         if(dpiCancel?.IsCancellationRequested==true)return;
         HeroTitle.Text=confirm?"Проверяю лучшие стратегии…":"Подбираю Анти-DPI…";
-        HeroLine.Text=$"{done+1} из {total}   ·   {name}   ·   Esc для отмены";
+        HeroLine.Text=$"{done+1} из {total}   ·   {name}";
     }
 
     internal void ShowSelection(DpiSelection result,bool happ)

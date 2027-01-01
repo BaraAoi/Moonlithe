@@ -11,10 +11,11 @@ namespace Moonlithe;
 internal static class Engines
 {
     internal static readonly string Folder = Path.Combine(AppContext.BaseDirectory,"engine");
-    public const string Core="sing-box.exe", Dpi="ciadpi.exe";
+    public const string Core="sing-box.exe", Dpi="ciadpi.exe", Xray="xray.exe";
     static string Expected(string binary)=>binary switch
     {
         Core=>"A6537F3611A5B3859569D4669CC25668D6989D90B2345782E8B94754A7FD168C",
+        Xray=>"AE822A90C80378365C4656B6606B3F226D36AA7CD4C1255C37FB8F031FCAB3EB",
         Dpi=>"EB53CEEEB981CC6735AC24BB1E51E725280B86630E80FDF19DDC4EE4A5B54EF4",
         _=>throw new InvalidOperationException()
     };
@@ -48,21 +49,28 @@ internal static class Engines
         await p.StandardInput.WriteAsync(config).WaitAsync(TimeSpan.FromSeconds(10));
         p.StandardInput.Close();
     }
+    // A short password does not look like a key. It is known by its name: "password":"…", password=…, password: "…"
+    static readonly Regex Secret=new("""
+        (?i)("NAMES"\s*:\s*)"(?:[^"\\]|\\.)*"|(\bNAMES=)[^\s&,;"'}\]]+|(\bNAMES:\s*)"[^"]*"
+        """.Replace("NAMES","(?:[\\w-]*[_-])?(?:password|passwd|pass|pwd|secret|psk|token|uuid|auth|(?:private|pre_?shared|secret)_?key)"));
     public static string Brief(string raw)
     {
-        var text=Regex.Replace(raw,@"(?i)(?:vless|https?|happ)://\S+|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|[A-Za-z0-9+/_-]{40,}={0,2}","[скрыто]");
+        var text=Regex.Replace(raw,@"(?i)(?:[a-z][a-z0-9.+-]*)://\S+|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|[A-Za-z0-9+/_-]{40,}={0,2}","[скрыто]");
+        text=Secret.Replace(text,m=>m.Groups[1].Value+m.Groups[2].Value+m.Groups[3].Value+"[скрыто]");
         return text.Length>450?text[^450..].Trim():text.Trim();
     }
-    public static async Task Check(string json)
+    public static Task Check(string json)=>Check(json,Core,"check","--disable-color","-c","stdin");
+    internal static Task CheckRelay(string json)=>Check(json,Xray,"run","-test","-c","stdin:");
+    static async Task Check(string json,string binary,params string[] args)
     {
-        using var proc=Run(Core,"check","--disable-color","-c","stdin");
+        using var proc=Run(binary,args);
         var output=proc.StandardOutput.ReadToEndAsync();
         var error=proc.StandardError.ReadToEndAsync();
         try
         {
             await Feed(proc,json);
             await proc.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
-            if(proc.ExitCode!=0) throw new InvalidDataException("sing-box: "+Brief(await output+await error));
+            if(proc.ExitCode!=0) throw new InvalidDataException((binary==Core?"sing-box: ":"Xray: ")+Brief(await output+await error));
         }
         finally {if(!proc.HasExited) proc.Kill();}
     }
@@ -93,6 +101,44 @@ internal static class Engines
             throw new InvalidOperationException("ByeDPI не запустился. "+child.Error);
         }
         catch {child.Dispose();throw;}
+    }
+
+    // The settings go through the input stream, like those of sing-box.
+    internal static async Task<ManagedChild> StartRelay(string config,int port)
+    {
+        var child=new ManagedChild(Run(Xray,"run","-c","stdin:"));
+        try
+        {
+            child.Drain();
+            await Feed(child.Process,config);
+            for(int i=0;i<60 && !child.Exited;i++)
+            {
+                try
+                {
+                    using var socket=new TcpClient();
+                    await socket.ConnectAsync(IPAddress.Loopback,port).WaitAsync(TimeSpan.FromMilliseconds(450));
+                    if(!child.Exited)return child;
+                }
+                catch(SocketException){} catch(TimeoutException){}
+                await Task.Delay(80);
+            }
+            throw new InvalidOperationException("Xray не запустился. "+child.Error);
+        }
+        catch{child.Dispose();throw;}
+    }
+
+    // A core together with the Xray that some of its servers need. One Dispose stops both.
+    internal static async Task<ManagedChild> StartCore(IEnumerable<VpnNode?> nodes,Func<Relay,string> config)
+    {
+        var relay=Relay.Create();
+        var xray=await Relay.Start(relay,nodes);
+        try
+        {
+            var core=await StartCore(config(relay));
+            core.Companion=xray;
+            return core;
+        }
+        catch{xray?.Dispose();throw;}
     }
 
     public static async Task<ManagedChild> StartCore(string config)
@@ -140,9 +186,23 @@ internal sealed class ManagedChild : IDisposable
     readonly SafeFileHandle job;
     public Process Process {get;}
     public TaskCompletionSource Started {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
-    public bool Exited=>Process.HasExited;
+    internal ManagedChild? Companion {get;set;}
+    public bool Exited=>Process.HasExited || Companion is {Exited:true};
+    Task? exit;
+    internal Task Exit=>exit??=Process.WaitForExitAsync();
     public string Error {get;private set;}="";
     bool disposed;
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool IsProcessInJob(IntPtr process,SafeFileHandle job,out bool result);
+    // Also true for the children of the child, such as the second process of a one-file package.
+    internal bool Owns(int pid)
+    {
+        try
+        {
+            using var other=Process.GetProcessById(pid);
+            return IsProcessInJob(other.Handle,job,out bool result) && result;
+        }
+        catch(Exception e) when(e is ArgumentException or InvalidOperationException or Win32Exception){return false;}
+    }
     public ManagedChild(Process process)
     {
         Process=process;
@@ -163,7 +223,7 @@ internal sealed class ManagedChild : IDisposable
             if(args.Data is not string line) return;
             if(line.Contains(native?"windivert initialized. capture is started.":"sing-box started",StringComparison.OrdinalIgnoreCase))
                 Started.TrySetResult();
-            if(line.Contains("FATAL",StringComparison.OrdinalIgnoreCase) || native && !Started.Task.IsCompleted && line.Length>0)
+            if(line.Contains("FATAL",StringComparison.OrdinalIgnoreCase) || line.StartsWith("Failed to start",StringComparison.Ordinal) || native && !Started.Task.IsCompleted && line.Length>0)
                 Error=Engines.Brief(Error+" "+line);
         }
         Process.ErrorDataReceived+=Line;Process.OutputDataReceived+=Line;
@@ -186,6 +246,7 @@ internal sealed class ManagedChild : IDisposable
     public void Dispose()
     {
         if(disposed)return;disposed=true;
+        Companion?.Dispose();Companion=null;
         try {if(!Process.HasExited) Process.Kill();} catch (InvalidOperationException){} catch(Win32Exception){}
         job.Dispose();
         try {Process.WaitForExit(2000);} catch(InvalidOperationException){}

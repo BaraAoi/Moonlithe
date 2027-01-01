@@ -6,7 +6,7 @@ using System.Security.Authentication;
 namespace Moonlithe;
 
 // Never display URLs, credentials, the raw provider response or the core log in the UI.
-internal sealed record VlessCheck(bool Success,string Detail)
+internal sealed record NodeCheck(bool Success,string Detail)
 {
     internal static string Describe(Exception error)
     {
@@ -30,7 +30,7 @@ internal sealed record VlessCheck(bool Success,string Detail)
             ?"не удалось установить TLS":"нет ответа HTTPS";
     }
 
-    internal static async Task<VlessCheck> Through(HttpClient client,CancellationToken cancel)
+    internal static async Task<NodeCheck> Through(HttpClient client,CancellationToken cancel)
     {
         (string Name,string Url,HttpStatusCode Status)[] sites=[
             ("Google","https://www.gstatic.com/generate_204",HttpStatusCode.NoContent),
@@ -45,7 +45,7 @@ internal sealed record VlessCheck(bool Success,string Detail)
             {
                 using var response=await client.GetAsync(site.Url,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
                 if(response.StatusCode==site.Status)
-                    return new(true,$"HTTPS через VLESS работает ({site.Name})."+
+                    return new(true,$"HTTPS через сервер работает ({site.Name})."+
                         (failures.Count>0?" Первый сайт не прошёл проверку.":""));
                 failures.Add($"{site.Name} — HTTP {(int)response.StatusCode}");
             }
@@ -58,13 +58,12 @@ internal sealed record VlessCheck(bool Success,string Detail)
         return new(false,string.Join(". ",failures)+".");
     }
 
-    internal static async Task<VlessCheck> Run(VlessNode node,CancellationToken cancel)
+    internal static async Task<NodeCheck> Run(VpnNode node,CancellationToken cancel)
     {
         int port=Engines.FreePort();
-        string config=Routing.Build(new Profile{Default=Route.Vpn,Vless=node},0,port);
         try
         {
-            using var core=await Engines.StartCore(config);
+            using var core=await Engines.StartCore([node],relay=>Routing.Build(new Profile{Default=Route.Vpn,Node=node},0,port,relay:relay));
             cancel.ThrowIfCancellationRequested();
             using var http=new HttpClient(new SocketsHttpHandler{
                 Proxy=new WebProxy($"socks5://127.0.0.1:{port}"), UseProxy=true,AllowAutoRedirect=false,UseCookies=false

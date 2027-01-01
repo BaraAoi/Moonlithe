@@ -18,7 +18,7 @@ internal static partial class Tests
     static string PublicFixture()=>Key().TrimEnd('=').Replace('+','-').Replace('/','_');
     static string SampleUri(string name="Швеция",string host="one.example.org",string? key=null)
         =>$"vless://{Guid.NewGuid():D}@{host}:443?encryption=none&flow=xtls-rprx-vision&security=reality&type=tcp&fp=chrome&sni=test.example.org&pbk={key??PublicFixture()}&sid=1234#{Uri.EscapeDataString(name)}";
-    static string Tls(string name="Франция")=>$"vless://{Guid.NewGuid():D}@two.example.org:443?security=tls&sni=test.example.org#{Uri.EscapeDataString(name)}";
+    static string Tls(string name="Франция",string host="two.example.org")=>$"vless://{Guid.NewGuid():D}@{host}:443?security=tls&sni=test.example.org#{Uri.EscapeDataString(name)}";
     static string Grpc()=>Tls("Финляндия").Replace("security=tls","security=tls&type=grpc&fp=firefox&encryption=none&mode=gun&serviceName=TestService&alpn=h2");
     static Subscription Demo()
     {
@@ -29,16 +29,32 @@ internal static partial class Tests
             with {Active=true,Refresh=true,Source="https://test.example.org/subscriptions/example",Updated=DateTimeOffset.Parse("2026-03-15T12:00:00Z")};
     }
 
+    // Many countries, with addresses that lead nowhere.
+    static Subscription DemoWorld()
+    {
+        string[] names=["🇩🇪 Франкфурт 1","🇩🇪 Франкфурт 2","🇩🇪 Берлин","🇳🇱 Амстердам 1","🇳🇱 Амстердам 2","🇳🇱 Роттердам","🇸🇪 Стокгольм 1","🇸🇪 Стокгольм 2","🇫🇷 Париж","🇫🇷 Марсель",
+            "🇵🇱 Варшава","🇫🇮 Хельсинки 1","🇫🇮 Хельсинки 2","🇷🇺 Москва","🇹🇷 Стамбул","🇬🇧 Лондон","🇺🇸 Нью-Йорк","🇺🇸 Лос-Анджелес","🇯🇵 Токио","🇸🇬 Сингапур","🇭🇰 Гонконг","🇮🇳 Мумбаи","🇨🇦 Торонто","Резервный"];
+        int?[] pings=[58,64,71,46,52,66,61,79,83,null,69,54,57,38,118,92,164,221,287,246,312,203,177,null];
+        var lines=string.Join('\n',names.Select((n,i)=>i%4==3?Tls(n).Replace("two.",$"s{i}."):SampleUri(n,$"s{i}.example.org")));
+        return (SubscriptionParser.Parse(lines,new(){["profile-title"]="Моя подписка",["subscription-userinfo"]="download=73663676416; upload=9147483648; total=214748364800; expire=1924992000"})
+            with {Active=true,Refresh=true,Automatic=true,Source="https://test.example.org/subscriptions/example",Updated=DateTimeOffset.Parse("2026-03-15T12:00:00Z")})
+            .WithPing(new(DateTimeOffset.Now,false,pings));
+    }
+
     static void Subscriptions()
     {
         PingPolicy();
+        Formats();
+        SeveralSubscriptions();
+        BlindChecks();
+        Edges();
         string v=SampleUri(),tls=Tls();
         var parsed=SubscriptionParser.Parse("\ufeff"+v+"\n"+tls);
         var node=parsed.Selected;
         Check(parsed.Nodes.Count==2 && node.Name=="Швеция" && node.Security=="REALITY" && parsed.Nodes[1].Security=="TLS","VLESS TLS and REALITY links");
         var headers=new Dictionary<string,string>{{"PROFILE-Title","base64:"+B64("Подписка")},{"Profile-Update-Interval","6"},
             {"subscription-userinfo","upload=3; download=4; total=512; expire=1700000000"},{"X-HWID-Active","true"}};
-        var encoded=SubscriptionParser.Parse(B64(v+"\nss://none\n"+v).TrimEnd('='),headers);
+        var encoded=SubscriptionParser.Parse(B64(v+"\nwireguard://none\n"+v).TrimEnd('='),headers);
         Check(encoded.Skipped==2 && encoded.Nodes.Count==1 && encoded.Title=="Подписка","base64 list, title, unsupported and duplicate entries");
         Check(encoded.DeviceLimit && encoded.Expired && encoded.Download==4 && encoded.Upload==3 && encoded.Total==512 && encoded.Interval==6,"provider metadata, HWID limit and expiry");
         Throws(()=>encoded.Choose(),"expired list cannot start");
@@ -55,7 +71,7 @@ internal static partial class Tests
         var flat=JsonSerializer.Serialize(new{protocol="vless",settings=new{address=node.Host,port=443,id=node.Uuid},streamSettings});
         Check(SubscriptionParser.Parse(flat).Selected.Uuid==node.Uuid,"new flat Xray VLESS");
         Check(SubscriptionParser.Parse(clean).Selected.PublicKey==node.PublicKey,"sing-box outbound import");
-        Throws(()=>SubscriptionParser.Parse(v.Replace("type=tcp","type=ws")),"no silent transport change");
+        Throws(()=>SubscriptionParser.Parse(v.Replace("type=tcp","type=quic")),"no silent transport change");
         var g=Grpc();
         var grpc=SubscriptionParser.Parse(g).Selected;
         var wire=JsonSerializer.Serialize(grpc.Outbound());
@@ -65,7 +81,7 @@ internal static partial class Tests
         var xGrpc=JsonSerializer.Serialize(new{protocol="vless",settings=new{address=node.Host,port=443,id=node.Uuid},
             streamSettings=new{network="grpc",security="tls",tlsSettings=new{serverName=node.Sni},grpcSettings=new{serviceName="TestService",multiMode=false}}});
         Check(SubscriptionParser.Parse(xGrpc).Selected.GrpcService=="TestService","Xray gRPC import");
-        Throws(()=>SubscriptionParser.Parse(g.Replace("mode=gun","mode=multi")),"reject incompatible gRPC multi mode");
+        Check(SubscriptionParser.Parse(g.Replace("mode=gun","mode=multi")).Selected.NeedsRelay,"gRPC multi mode goes through Xray");
         Throws(()=>SubscriptionParser.Parse(g.Replace("TestService","service%0acmd")),"reject unsafe gRPC name");
         Throws(()=>SubscriptionParser.Parse(g.Replace("alpn=h2","alpn=http%2F1.1")),"reject incompatible gRPC ALPN");
         Throws(()=>SubscriptionParser.Parse(g.Replace("encryption=none","encryption=unsupported")),"do not downgrade encryption");
@@ -76,9 +92,10 @@ internal static partial class Tests
         Check(changedLabel.PreserveSelection(oldLabel).Selected.Name=="Test 1.2/20 TB","traffic counter can change on update");
         Throws(()=>SubscriptionParser.Parse(Tls("Other 1.2/20 TB")).PreserveSelection(oldLabel),"do not switch regions when counters change");
         Throws(()=>SubscriptionParser.Parse(Tls("Test 1.2/20 TB")+"\n"+Tls("Test 1.3/20 TB")).PreserveSelection(oldLabel),"reject ambiguous traffic labels");
-        Throws(()=>SubscriptionParser.Parse(v.Replace("security=reality","security=none")),"no unencrypted profile");
+        Throws(()=>SubscriptionParser.Parse(v.Replace("security=reality","security=none")),"REALITY key without REALITY");
         Throws(()=>SubscriptionParser.Parse(v.Replace(node.PublicKey,"=" ).Replace("sid=1234","sid=")),"no REALITY to TLS downgrade on invalid key");
-        Throws(()=>SubscriptionParser.Parse(tls.Replace("security=tls","security=tls&allowInsecure=true")),"TLS verification required");
+        var open=SubscriptionParser.Parse(tls.Replace("security=tls","security=tls&allowInsecure=true")).Selected;
+        Check(open.Insecure && open.Weak && open.Warning!="" && !parsed.Nodes[1].Weak,"a server without certificate checks is marked");
         Throws(()=>SubscriptionParser.Parse("happ://crypt5/example"),"Happ protected link not accepted");
         Throws(()=>SubscriptionParser.Parse("<html>sign in</html>"),"reject provider landing page");
         Throws(()=>SubscriptionParser.Parse(new string('x',SubscriptionParser.MaxBytes+1)),"enforce subscription size limit");
@@ -88,7 +105,8 @@ internal static partial class Tests
             Throws(()=>SubscriptionParser.Link("https://"+host+"/sub"),"reject private source "+host);
             Throws(()=>SubscriptionParser.Parse(SampleUri("test",host)),"reject private server "+host);
         }
-        Throws(()=>SubscriptionParser.Link("http://example.org"),"HTTPS subscriptions only");
+        Check(SubscriptionParser.IsOpen("http://example.org/sub") && !SubscriptionParser.IsOpen("https://example.org/sub"),"HTTP subscriptions need a confirmation");
+        Throws(()=>SubscriptionParser.Link("ftp://example.org"),"web subscriptions only");
         Throws(()=>SubscriptionParser.Link("https://name:pass@example.org"),"no credentials in authority");
         Check(!PublicTarget.Allowed(IPAddress.Parse("fe80::1")) && PublicTarget.Allowed(IPAddress.Parse("2606:4700:4700::1111")),"public IPv6 filtering");
         Check(Subscription.Fastest([null,33,8,27])==2,"lowest available latency");
@@ -100,11 +118,13 @@ internal static partial class Tests
         Check(TunnelGuard.IsHapp("happ-xray","Happ Tunnel",OperationalStatus.Up)
             && !TunnelGuard.IsHapp("happ-xray","Happ Tunnel",OperationalStatus.Down) && !TunnelGuard.IsHapp("Ethernet","Ethernet",OperationalStatus.Up),"detect active Happ adapter");
         var p=Settings.Factory().Profile();
-        p.Default=Route.Vpn;p.Vless=node;
+        p.Default=Route.Vpn;p.Node=node;
         var plan=EnginePlan.Create(p);
-        Check(plan.Native && plan.Tunnel && plan.Tun.Vless==node && plan.Label.Contains("VLESS"),"combine ALT7 and selected server");
+        Check(plan.Native && plan.Tunnel && plan.Tun.Node==node && plan.Label.Contains("VLESS"),"combine ALT7 and selected server");
         string config=Routing.Build(plan.Tun,0);
         Check(config.Contains("\"type\":\"vless\"") && config.Contains("\"detour\":\"vpn\"") && config.Contains("\"packet_encoding\":\"xudp\""),"VLESS routing, XUDP and DNS detour");
+        foreach(string net in new[]{"tcp","udp"})
+            Check(BlindRoutes.WayOf(p,new("some.domain.org",BlindRoutes.Outside,BlindRoutes.OtherExe,net))=="vpn "+node.Host && BlindRoutes.WayOf(p,new("","192.168.1.1","",net))=="direct","the common mode leads to the chosen server, the home network stays direct: "+net);
         p.Vpn=VpnConfig.Parse(Config(Key(),Key()));
         Throws(()=>p.Validated(),"WireGuard and VLESS cannot both be active");
         Check(!Engines.Brief(previous.Source+" "+v+" "+node.Uuid).Contains("token-for-test") &&
@@ -121,10 +141,22 @@ internal static partial class Tests
             string first=SubscriptionStore.DeviceFor(new Uri(previous.Source),path);
             Check(first.Length==64 && first==SubscriptionStore.DeviceFor(new Uri("https://provider.example.org/other"),path)
                 && first!=SubscriptionStore.DeviceFor(new Uri("https://other.example.org/sub"),path),"opt-in identifier scoped to the provider origin");
+            // The list and the link of the stable version are copied once and never written back.
+            File.Move(store.FileName,store.StableFile);File.Move(store.Pending,store.StablePending);
+            byte[] list=File.ReadAllBytes(store.StableFile),link=File.ReadAllBytes(store.StablePending);
+            store.Adopt();
+            Check(store.Load()?.Selected.Uuid==previous.Selected.Uuid && store.PendingUrl()==previous.Source,"beta takes the subscription of the stable version");
+            store.Save(previous with {Title="Beta"});store.Adopt();
+            Check(store.Load()!.Title=="Beta","a later start keeps the subscription of the beta");
+            File.Delete(store.Pending);store.Clear();store.Adopt();
+            Check(store.Load()==null && !File.Exists(store.Pending),"a subscription removed in the beta does not come back");
+            Check(File.ReadAllBytes(store.StableFile).SequenceEqual(list) && File.ReadAllBytes(store.StablePending).SequenceEqual(link),"beta leaves the stable subscription intact");
+            File.Delete(store.FileName);File.Delete(store.StableFile);File.Delete(store.StablePending);store.Adopt();
+            Check(store.Load()==null && File.Exists(store.FileName),"a start without a subscription");
         }
         finally
         {
-            File.Delete(store.Pending);File.Delete(store.FileName);File.Delete(Path.Combine(path,"subscription-installation.dpapi"));
+            foreach(string file in new[]{store.Pending,store.FileName,store.StablePending,store.StableFile,Path.Combine(path,"subscription-installation.dpapi")})File.Delete(file);
             if(Directory.Exists(path))Directory.Delete(path);
         }
     }
@@ -156,19 +188,20 @@ internal static partial class Tests
     static async Task SubscriptionNetwork()
     {
         await PingNetwork();
+        await FormatsNetwork();
         var fallback=new SiteResponses(true);
         using(var client=new HttpClient(fallback))
         {
-            var passed=await VlessCheck.Through(client,default);
+            var passed=await NodeCheck.Through(client,default);
             Check(passed.Success && fallback.Calls==2 && passed.Detail.Contains("Example"),"second HTTPS site handles primary failure");
         }
         using(var client=new HttpClient(new SiteResponses(false)))
         {
-            var report=await VlessCheck.Through(client,default);
+            var report=await NodeCheck.Through(client,default);
             Check(!report.Success && report.Detail.Contains("закрыто") && report.Detail.Contains("403")
                 && !report.Detail.Contains("private"),"HTTPS failure distinguishes EOF from status without disclosing logs");
         }
-        Check(VlessCheck.Describe(new TaskCanceledException()).Contains("ожидания"),"timeout is reported separately");
+        Check(NodeCheck.Describe(new TaskCanceledException()).Contains("ожидания"),"timeout is reported separately");
         const string url="https://example.org/subs/token-for-test";
         var fake=new FakeSource(B64(SampleUri()+"\n"+Tls()+"\n"+Grpc()));
         var sub=await SubscriptionClient.Fetch(url,false,default,fake);
@@ -182,7 +215,7 @@ internal static partial class Tests
         }
         await SubscriptionClient.CheckEngine(sub);
         Check(true,"sing-box validates VLESS TLS, REALITY and gRPC in one batch");
-        await Engines.Check(Routing.Build(new Profile{Default=Route.Vpn,Vless=sub.Selected},0));
+        await Engines.Check(Routing.Build(new Profile{Default=Route.Vpn,Node=sub.Selected},0));
         Check(true,"sing-box validates generated VLESS TUN without enabling it");
         await LocalVless();
     }
@@ -202,15 +235,15 @@ internal static partial class Tests
         var testRule=new object[]{new {ip_cidr="192.0.2.90/32",action="route",outbound="local",override_address="127.0.0.1",override_port=port},new{action="reject"}};
         int serverPort=Engines.FreePort();
         var node=SubscriptionParser.Parse(Tls()).Selected;
-        string Server(int listen,VlessNode n,object options)=>JsonSerializer.Serialize(new{
+        string Server(int listen,VpnNode n,object options)=>JsonSerializer.Serialize(new{
             log=new{level="info"},outbounds=new[]{new {type="direct",tag="local"}},
             inbounds=new[]{new{type="vless",tag="server",listen="127.0.0.1",listen_port=listen,users=new[]{new {uuid=n.Uuid,flow=n.Flow}},tls=options}},
             route=new{rules=testRule}
         });
-        async Task RoundTrip(int server,VlessNode target,bool testTls)
+        async Task RoundTrip(int server,VpnNode target,bool testTls)
         {
             int input=Engines.FreePort();
-            var config=JsonNode.Parse(Routing.Build(new Profile{Default=Route.Vpn,Vless=target},0,input))!;
+            var config=JsonNode.Parse(Routing.Build(new Profile{Default=Route.Vpn,Node=target},0,input))!;
             var outbound=config["outbounds"]![1]!;
             outbound["server"]="127.0.0.1";outbound["server_port"]=server;
             if(testTls)outbound["tls"]!["certificate"]=cert;
@@ -233,7 +266,7 @@ internal static partial class Tests
             using var secondServer=await Engines.StartCore(config.ToJsonString());
             int input=Engines.FreePort();
             var switches=new Switchboard();
-            var profile=new Profile{Vless=node,Rules=[Rule.Create("fixture","192.0.2.90",Route.Vpn)]};
+            var profile=new Profile{Node=node,Rules=[Rule.Create("fixture","192.0.2.90",Route.Vpn)]};
             profile.Pins[Profile.NodeKey(other)]=other;
             string ClientConfig()
             {

@@ -46,15 +46,29 @@ internal static partial class Tests
     sealed class PingResponse(int failAt=-1):HttpMessageHandler
     {
         internal int Calls;
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel)
+        // The connection is set up during the first answer, the second one is lucky, the third one is ordinary.
+        internal readonly List<double> Took=[];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel)
         {
             if(request.RequestUri!.AbsoluteUri!=PingTest.Target)throw new Exception("unexpected ping target");
-            return Task.FromResult(new HttpResponseMessage(++Calls==failAt?HttpStatusCode.Redirect:HttpStatusCode.NoContent));
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            await Task.Delay(Calls switch{0=>400,1=>1,_=>120},cancel);
+            Took.Add(timer.Elapsed.TotalMilliseconds);
+            return new HttpResponseMessage(++Calls==failAt?HttpStatusCode.Redirect:HttpStatusCode.NoContent);
         }
+    }
+
+    // A server that takes the request and never answers.
+    sealed class SilentResponse:HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel){await Task.Delay(Timeout.Infinite,cancel);throw new InvalidOperationException();}
     }
 
     static async Task PingNetwork()
     {
+        // These two run next to all the others: they have to give up by themselves after 6 or 7 seconds.
+        using var quiet=new HttpClient(new SilentResponse()){Timeout=Timeout.InfiniteTimeSpan};
+        var silent=PingTest.Sample(quiet,default);var dark=PingTest.VideoSample(quiet,default);
         var video=Settings.Factory().Profile();
         video.Rules[0].Mode=Route.Vpn;
         Check(PingTest.YouTubeRule(video)==video.Rules[0],"auto video routing for dedicated VPN rule");
@@ -66,14 +80,20 @@ internal static partial class Tests
         video.Rules.RemoveAt(video.Rules.Count-1);
         video.Rules[0].Apps=["browser.exe"];
         Check(PingTest.YouTubeRule(video)==null,"do not reassign the whole browser");
-        foreach(int failure in new[]{0,1,2,3})
+        foreach(int failure in new[]{0,1,2,3,-2,-3})
         {
-            using var videoClient=new HttpClient(new VideoResponse(failure));
-            Check(await PingTest.VideoSample(videoClient,default)==(failure==0),"YouTube check stage "+failure);
+            var answers=new VideoResponse(failure);
+            using var videoClient=new HttpClient(answers);
+            Check(await PingTest.VideoSample(videoClient,default)==(failure==0) && answers.Seen.Count==(failure<0?2:failure==0?3:failure) &&
+                answers.Seen.SequenceEqual(new[]{"www.youtube.com","i.ytimg.com","www.youtube.com"}.Take(answers.Seen.Count)),"YouTube check stage "+failure);
         }
         var ok=new PingResponse();
         using(var client=new HttpClient(ok))
-            Check(await PingTest.Sample(client,default)>0 && ok.Calls==3,"three HTTPS samples");
+        {
+            int? result=await PingTest.Sample(client,default);
+            var took=ok.Took.Order().ToArray();
+            Check(ok.Calls==3 && result>=(int)took[1] && result<took[2],$"the median of three HTTPS samples: {result} ms of {string.Join(", ",ok.Took.Select(x=>(int)x))}");
+        }
         using(var client=new HttpClient(new PingResponse(2)))
             Check(await PingTest.Sample(client,default)==null,"redirect fails ping even after first success");
         var ms=await PingTest.Collect(4,async (index,ct)=>{
@@ -134,18 +154,21 @@ internal static partial class Tests
         var values=await Task.WhenAll(right.GetStringAsync(fixture,bound.Token),left.GetStringAsync(fixture,bound.Token));
         await Task.WhenAll(first,second);
         Check(values.SequenceEqual(new[]{"b","a"}),"separate SOCKS credentials actually reach their own test server");
+        Check(await silent.WaitAsync(TimeSpan.FromSeconds(30))==null && !await dark.WaitAsync(TimeSpan.FromSeconds(30)),"a silent server does not hold the test");
     }
 
     sealed class VideoResponse(int failure):HttpMessageHandler
     {
         int step;
+        internal readonly List<string> Seen=[];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel)
         {
-            ++step;
+            ++step;Seen.Add(request.RequestUri!.Host);
             if(step==2)
             {
                 var response=new HttpResponseMessage(HttpStatusCode.OK){
-                    Content=new ByteArrayContent(failure==step?new byte[]{0,1,2}:new byte[]{255,216,255})};
+                    // A JPEG starts with three known bytes. A page with an apology may pass for a picture by its type only.
+                    Content=new ByteArrayContent(failure switch{2=>[0,1,2],-2=>[255,1,2],-3=>[255,216,2],_=>[255,216,255]})};
                 response.Content.Headers.ContentType=new("image/jpeg");
                 return Task.FromResult(response);
             }
