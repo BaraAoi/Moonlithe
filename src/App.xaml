@@ -41,7 +41,7 @@
         <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="FontSize" Value="12.5"/>
         <Setter Property="FontFamily" Value="{StaticResource Text}"/><Setter Property="MaxWidth" Value="380"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip">
-            <Border Background="{StaticResource Pop}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="8" Padding="10,7">
+            <Border Background="{DynamicResource Pop}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="8" Padding="10,7">
                 <ContentPresenter><ContentPresenter.Resources>
                     <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
                 </ContentPresenter.Resources></ContentPresenter>
@@ -50,7 +50,7 @@
     </Style>
 
     <Style TargetType="Button">
-        <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Background" Value="{StaticResource Raised}"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Background" Value="{DynamicResource Raised}"/>
         <Setter Property="BorderBrush" Value="{StaticResource Rim}"/>
         <Setter Property="Padding" Value="14,0"/><Setter Property="MinHeight" Value="36"/><Setter Property="Cursor" Value="Hand"/>
         <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="13"/>
@@ -67,14 +67,14 @@
                 </local:Surface>
                 <ControlTemplate.Triggers>
                     <Trigger Property="local:Glyph.Of" Value="{x:Null}"><Setter TargetName="Sign" Property="Visibility" Value="Collapsed"/></Trigger>
-                    <Trigger Property="local:FocusRing.Shown" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Mark}"/></Trigger>
+                    <Trigger Property="local:FocusRing.Shown" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Mark}"/></Trigger>
                     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".42"/></Trigger>
                 </ControlTemplate.Triggers>
             </ControlTemplate>
         </Setter.Value></Setter>
     </Style>
     <Style TargetType="Button" x:Key="Primary" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Background" Value="{StaticResource Solid}"/><Setter Property="Foreground" Value="White"/>
+        <Setter Property="Background" Value="{DynamicResource Solid}"/><Setter Property="Foreground" Value="White"/>
         <Setter Property="BorderBrush" Value="{x:Null}"/><Setter Property="Padding" Value="16,0"/>
         <Setter Property="Template"><Setter.Value>
             <ControlTemplate TargetType="Button">
@@ -109,7 +109,7 @@
                 </local:Surface>
                 <ControlTemplate.Triggers>
                     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Ink}"/></Trigger>
-                    <Trigger Property="local:FocusRing.Shown" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Mark}"/></Trigger>
+                    <Trigger Property="local:FocusRing.Shown" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Mark}"/></Trigger>
                     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".42"/></Trigger>
                 </ControlTemplate.Triggers>
             </ControlTemplate>
@@ -128,7 +128,7 @@
                     </DockPanel>
                 </local:Surface>
                 <ControlTemplate.Triggers>
-                    <Trigger Property="local:FocusRing.Shown" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Mark}"/></Trigger>
+                    <Trigger Property="local:FocusRing.Shown" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Mark}"/></Trigger>
                 </ControlTemplate.Triggers>
             </ControlTemplate>
         </Setter.Value></Setter>
@@ -143,7 +143,7 @@
                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
                 <ControlTemplate.Triggers>
-                    <Trigger Property="local:FocusRing.Shown" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Mark}"/></Trigger>
+                    <Trigger Property="local:FocusRing.Shown" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Mark}"/></Trigger>
                 </ControlTemplate.Triggers>
             </ControlTemplate>
         </Setter.Value></Setter>
@@ -162,7 +162,7 @@
                     </DockPanel>
                 </local:Surface>
                 <ControlTemplate.Triggers>
-                    <Trigger Property="local:FocusRing.Shown" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Mark}"/></Trigger>
+                    <Trigger Property="local:FocusRing.Shown" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Mark}"/></Trigger>
                     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Sign" Property="Opacity" Value="1"/></Trigger>
                     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".4"/><Setter TargetName="Sign" Property="Kind" Value="check"/><Setter TargetName="Sign" Property="Opacity" Value="1"/></Trigger>
                 </ControlTemplate.Triggers>
@@ -191,11 +191,11 @@
     </Style>
 
     <Style TargetType="TextBox">
-        <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="CaretBrush" Value="{StaticResource Lilac}"/>
-        <Setter Property="Background" Value="{StaticResource Well}"/><Setter Property="BorderBrush" Value="{StaticResource Edge}"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="CaretBrush" Value="{DynamicResource Lilac}"/>
+        <Setter Property="Background" Value="{DynamicResource Well}"/><Setter Property="BorderBrush" Value="{StaticResource Edge}"/>
         <Setter Property="Padding" Value="11,0"/><Setter Property="FontSize" Value="14"/><Setter Property="MinHeight" Value="36"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
-        <Setter Property="SelectionBrush" Value="{StaticResource Mark}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource Mark}"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
             <Grid>
                 <Border x:Name="Ring" Margin="-3" CornerRadius="13" BorderThickness="3" BorderBrush="#338B7CF6" Opacity="0"/>
@@ -205,7 +205,7 @@
                 </Border>
             </Grid>
             <ControlTemplate.Triggers>
-                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{StaticResource Mark}"/><Setter TargetName="Ring" Property="Opacity" Value="1"/></Trigger>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource Mark}"/><Setter TargetName="Ring" Property="Opacity" Value="1"/></Trigger>
                 <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Field" Property="Opacity" Value=".5"/></Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
@@ -223,7 +223,7 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Item" Property="Background" Value="#14FFFFFF"/></Trigger>
-              <Trigger Property="IsSelected" Value="True"><Setter TargetName="Item" Property="Background" Value="{StaticResource Tint}"/></Trigger>
+              <Trigger Property="IsSelected" Value="True"><Setter TargetName="Item" Property="Background" Value="{DynamicResource Tint}"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate></Setter.Value></Setter>
         </Style>
@@ -235,9 +235,9 @@
                           IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
               <ToggleButton.Template>
                 <ControlTemplate TargetType="ToggleButton">
-                  <local:Surface x:Name="Face" Background="{StaticResource Well}" BorderBrush="{StaticResource Edge}" IsHot="{TemplateBinding IsMouseOver}"/>
+                  <local:Surface x:Name="Face" Background="{DynamicResource Well}" BorderBrush="{StaticResource Edge}" IsHot="{TemplateBinding IsMouseOver}"/>
                   <ControlTemplate.Triggers>
-                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Mark}"/></Trigger>
+                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Mark}"/></Trigger>
                   </ControlTemplate.Triggers>
                 </ControlTemplate>
               </ToggleButton.Template>
@@ -245,7 +245,7 @@
             <TextBlock IsHitTestVisible="False" Margin="12,0,32,0" FontSize="13" TextTrimming="CharacterEllipsis" Text="{Binding SelectedItem.Label,RelativeSource={RelativeSource TemplatedParent}}"/>
             <local:Glyph Kind="chevron" Width="14" Height="14" Margin="0,0,11,0" HorizontalAlignment="Right" Foreground="{StaticResource Muted}"/>
             <Popup x:Name="PART_Popup" Placement="Bottom" VerticalOffset="5" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
-              <Border BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="11" Background="{StaticResource Pop}" Padding="4"
+              <Border BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="11" Background="{DynamicResource Pop}" Padding="4"
                       Width="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
               </Border>
@@ -257,7 +257,7 @@
 
     <Style TargetType="Border" x:Key="Card">
         <Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="20,18"/>
-        <Setter Property="Background" Value="{StaticResource Panel}"/><Setter Property="BorderBrush" Value="{StaticResource Rim}"/><Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Background" Value="{DynamicResource Panel}"/><Setter Property="BorderBrush" Value="{StaticResource Rim}"/><Setter Property="BorderThickness" Value="1"/>
     </Style>
     <Style TargetType="Border" x:Key="Dialog" BasedOn="{StaticResource Card}">
         <Setter Property="CornerRadius" Value="18"/><Setter Property="Padding" Value="22"/><Setter Property="BorderBrush" Value="{StaticResource Edge}"/>
@@ -265,7 +265,7 @@
         <Setter Property="Effect"><Setter.Value><DropShadowEffect BlurRadius="48" ShadowDepth="14" Direction="270" Opacity=".55" Color="Black"/></Setter.Value></Setter>
     </Style>
     <Style TargetType="Border" x:Key="Pill">
-        <Setter Property="CornerRadius" Value="9"/><Setter Property="Padding" Value="9,3"/><Setter Property="Background" Value="{StaticResource Raised}"/>
+        <Setter Property="CornerRadius" Value="9"/><Setter Property="Padding" Value="9,3"/><Setter Property="Background" Value="{DynamicResource Raised}"/>
         <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="HorizontalAlignment" Value="Left"/>
     </Style>
 
@@ -286,7 +286,7 @@
     </Style>
 
     <Style TargetType="ProgressBar">
-        <Setter Property="Height" Value="4"/><Setter Property="Background" Value="{StaticResource Raised}"/><Setter Property="Foreground" Value="{StaticResource Mark}"/>
+        <Setter Property="Height" Value="4"/><Setter Property="Background" Value="{DynamicResource Raised}"/><Setter Property="Foreground" Value="{DynamicResource Mark}"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ProgressBar">
             <Grid>
                 <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="2"/>

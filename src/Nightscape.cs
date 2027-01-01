@@ -4,7 +4,7 @@ using System.Windows.Media;
 namespace Moonlithe;
 
 // Scalable alpine night, painted locally and cached by WPF.
-public sealed class Nightscape : FrameworkElement
+public sealed partial class Nightscape : FrameworkElement
 {
     // A single, reusable vector drawing in a 100 × 100 view box.
     static readonly DrawingGroup Moon=DrawMoon();
@@ -66,7 +66,8 @@ public sealed class Nightscape : FrameworkElement
         var random=new Random(9872);
         var c=Ui.Color;
         Color Tone(string hex)=>c(hex).Color;
-        dc.PushClip(new RectangleGeometry(rect,18,18));
+        dc.PushClip(new RectangleGeometry(rect,style.Radius,style.Radius));
+        if(style.Scene!=1){DrawBanner(dc,rect);dc.Pop();return;}
         dc.DrawRectangle(new LinearGradientBrush(Tone("#1C1C3C"),Tone(Active?"#427F85":"#625189"),90),null,rect);
         double x=w*.778,y=h*.405,r=h*.259;
         void Halo(double radius,string inner)

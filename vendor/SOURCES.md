@@ -1,6 +1,6 @@
 # Components
 
-The Moon and landscape are original vector drawings rendered locally by Moonlithe.
+Forest.png is a generated illustration for Moonlithe. The optional Ice landscape is an original WPF vector drawing.
 
 Moonlithe runs the selected upstream programs as separate processes. The release includes the notices in this directory.
 

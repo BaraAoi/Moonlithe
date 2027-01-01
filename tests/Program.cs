@@ -1,3 +1,5 @@
+using Grid=System.Windows.Controls.Grid;
+using Appearance=Moonlithe.Appearance;
 using Moonlithe;
 using System.IO;
 using System.Windows.Media.Imaging;
@@ -134,6 +136,29 @@ internal static partial class Tests
         if(parts.Contains("main"))
         {
             Snap("main");
+            w.OpenAppearance(w,new RoutedEventArgs(Button.ClickEvent));
+            Snap("theme");
+            Press((Button)w.editor!.ColorsBar.Children[3]);
+            Check(((SolidColorBrush)w.FindResource("Solid")).Color==Ui.Color("#357358").Color,"accent preview");
+            Press((Button)w.editor!.Presets.Children[2]);
+            w.editor.Side.IsChecked=true;
+            w.editor.Side.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Snap("theme-small",896,586);
+            Check(Grid.GetColumn(w.Sidebar)==1 && w.Hero.Height==144,"live layout changes");
+            w.editor.Cancel();
+            Check(Grid.GetColumn(w.Sidebar)==0 && w.Hero.Height==164,"cancel restores appearance");
+            var file=Path.Combine(engines,"theme.json");
+            var custom=new Appearance{Scene=2,Picture=File.ReadAllBytes("src/Forest.png"),Right=true,X=27};
+            custom.Save(file);
+            var loaded=Appearance.Read(file);
+            Check(loaded.Media!=null && loaded.Right && loaded.X==27,"image and layout round trip");
+            loaded.Media?.Dispose();
+            var gif=Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEABQAAAAsAAAAAAEAAQAAAgJMAQA7");
+            using(var media=new BannerMedia(gif)){
+                Check(media.Animated && media.Delay==100,"GIF starts at frame zero");
+                media.Next();Check(media.Delay==200,"GIF advances with original timing");
+                media.Next();Check(media.Delay==100,"GIF loops");
+            }
             Check(state.Rules.First(r=>r.Name=="Discord").Summary.StartsWith("Discord.exe  ·  discord.com"),"classic rule summary keeps applications visible");
             w.Landscape.Active=true;
             Snap("moon-on");

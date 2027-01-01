@@ -8,8 +8,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>Moonlithe</AssemblyName>
     <RootNamespace>Moonlithe</RootNamespace>
-    <Version>0.5.3-beta.3</Version>
-    <FileVersion>0.5.3.3</FileVersion>
+    <Version>0.5.3-beta.4</Version>
+    <FileVersion>0.5.3.4</FileVersion>
     <Product>Moonlithe Ice Beta</Product>
     <AssemblyTitle>Moonlithe Ice Beta</AssemblyTitle>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
@@ -27,6 +27,7 @@
     <Content Include="../vendor/sing-box.exe;../vendor/ciadpi.exe;../vendor/xray.exe;../vendor/*.LICENSE;../vendor/GPL-3.0.txt;../vendor/SOURCES.md" Link="engine/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../server/setup.sh;../server/README.md" Link="server/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../README.md')"/>
+    <Resource Include="Forest.png" />
     <Resource Include="Moonlithe.ico" />
     <EmbeddedResource Include="Flags.txt" LogicalName="Flags.txt"/>
     <EmbeddedResource Include="World.bin" LogicalName="World.bin"/>

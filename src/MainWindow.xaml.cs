@@ -38,7 +38,7 @@ public partial class MainWindow : Window
             var menu=new Forms.ContextMenuStrip();
             menu.Items.Add("Открыть Moonlithe",null,(_,_)=>Dispatcher.InvokeAsync(Reveal));
             trayToggle=new Forms.ToolStripMenuItem("Включить правила",null,(_,_)=>Dispatcher.InvokeAsync(async ()=>{
-                if(busy||editingSubscription||Overlay.IsVisible||StrategyOverlay.IsVisible)return;
+                if(busy||editor!=null||editingSubscription||Overlay.IsVisible||StrategyOverlay.IsVisible)return;
                 Reveal();await Toggle();
             }));
             menu.Items.Add(trayToggle);
@@ -70,7 +70,11 @@ public partial class MainWindow : Window
         GlobalMode.Chosen+=mode=> {settings.Default=mode;Changed();};
         EditMode.Chosen+=EditRouteOptions;
         PresetMode.Chosen+=mode=>{EditMode.Set(mode);EditRouteOptions(mode);};
+        if(!preview)try{look=Appearance.Read(Appearance.FileName);}
+        catch(Exception){notice="Не удалось загрузить оформление. Восстановлен стандартный вид.";}
+        ApplyLook(look);
         Refresh();ShowPage(0);
+        Closed+=(_,_)=>{Landscape.Stop();look.Media?.Dispose();};
     }
     Brush Brush(string name)=>(Brush)FindResource(name);
     static Visibility ShowIf(bool value)=>value?Visibility.Visible:Visibility.Collapsed;
@@ -180,7 +184,7 @@ public partial class MainWindow : Window
         int n=0;
         foreach(var rule in found)
         {
-            var line=new Border{BorderBrush=Brush("Rim"),BorderThickness=new Thickness(0,n++>0?1:0,0,0),Padding=new Thickness(2,0,2,0), Height=58};
+            var line=new Border{BorderBrush=Brush("Rim"),BorderThickness=new Thickness(0,n++>0?1:0,0,0),Padding=new Thickness(2,0,2,0), Height=layout.Row};
             var dock=new DockPanel();
             var edit=new Button{Style=(Style)FindResource("IconButton"),ToolTip="Изменить или удалить правило",Margin=new Thickness(9,0,1,0)};
             Ui.Icon(edit,"edit");System.Windows.Automation.AutomationProperties.SetName(edit,"Изменить "+rule.Name);
@@ -200,7 +204,7 @@ public partial class MainWindow : Window
             labels.Children.Add(new TextBlock{Text=rule.Name,FontWeight=FontWeights.SemiBold,FontSize=14,TextTrimming=TextTrimming.CharacterEllipsis});
             var note=new TextBlock{Text=ModuleLabel(rule)+rule.Summary,Margin=new Thickness(0,2,0,0),FontWeight=FontWeights.Normal,
                 FontSize=12,Foreground=Brush("Muted"),TextTrimming=TextTrimming.CharacterEllipsis};
-            labels.Children.Add(note);rows.Add((rule,Look(rule),picker,note));
+            note.Visibility=ShowIf(layout.Details);labels.Children.Add(note);rows.Add((rule,Look(rule),picker,note));
             left.Children.Add(labels);item.Content=left;dock.Children.Add(item);
             line.Child=dock;Rows.Children.Add(line);
         }
@@ -470,6 +474,7 @@ public partial class MainWindow : Window
     bool Confirm(string text)=>MessageBox.Show(this,text,"Moonlithe",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
     void KeyHandler(object sender,KeyEventArgs e)
     {
+        if(editor!=null){if(e.Key==Key.Escape){editor.Cancel();e.Handled=true;}return;}
         if(StrategyOverlay.IsVisible)
         {
             if(e.Key==Key.Escape)CloseStrategies(this,e);
